@@ -1,0 +1,397 @@
+﻿@page "/master-barang"
+@attribute [Authorize]
+@using WebApp.Pages
+@inject MasterBarangService Api
+@inject StoreSettings Store
+
+<PageTitle>Master Barang · @Store.StoreName</PageTitle>
+
+<div class="mb-page">
+    <header class="page-header">
+        <div>
+            <h1 class="page-title">Master Barang</h1>
+            <p class="page-subtitle">Barang, harga multi satuan &amp; harga sesuai qty</p>
+        </div>
+        <button type="button" class="btn btn-primary" @onclick="OpenCreate">+ Tambah Barang</button>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_notice))
+    {
+        <div class="settings-alert @(_noticeIsError ? "is-error" : "is-success")" role="status">
+            @_notice
+        </div>
+    }
+
+    @if (_importResult != null && _importResult.Errors.Count > 0)
+    {
+        <div class="card mb-card mb-import-result">
+            <h3 class="mb-section-title">Data yang gagal diimport (@_importResult.Errors.Count)</h3>
+            <table class="mb-qty-table">
+                <thead>
+                    <tr>
+                        <th>Baris</th>
+                        <th>Kode Barang</th>
+                        <th>Keterangan</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var err in _importResult.Errors)
+                    {
+                        <tr>
+                            <td>@(err.Row > 0 ? err.Row.ToString() : "—")</td>
+                            <td>@(string.IsNullOrWhiteSpace(err.KodeBrg) ? "—" : err.KodeBrg)</td>
+                            <td>@err.Message</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <div class="card mb-card">
+        <div class="mb-toolbar">
+            <div class="mb-search">
+                <input class="login-input mb-search-input"
+                       placeholder="Cari nama / kode / kelompok…"
+                       value="@_search"
+                       @oninput="OnSearchInput"
+                       @onkeydown="OnSearchKeyDownAsync" />
+                <button type="button" class="btn btn-secondary" @onclick="SearchAsync">Cari</button>
+                <button type="button" class="btn btn-outline" @onclick="ResetSearchAsync">Reset</button>
+            </div>
+            <div class="mb-import-actions">
+                <button type="button" class="btn btn-outline" disabled="@_downloadingTemplate"
+                        @onclick="DownloadTemplateAsync">
+                    @(_downloadingTemplate ? "Menyiapkan…" : "Download Template")
+                </button>
+                <label class="btn btn-outline mb-upload-btn">
+                    @(_importing ? "Mengunggah…" : "Upload Excel")
+                    <InputFile @key="_importInputKey" class="mb-file-hidden" accept=".xlsx"
+                               disabled="@_importing" OnChange="OnImportFileSelectedAsync" />
+                </label>
+            </div>
+            <label class="mb-page-size">
+                Kartu:
+                <select @bind="_pageSize" @bind:after="ChangePageSizeAsync">
+                    <option value="20">20</option>
+                </select>
+            </label>
+        </div>
+
+        @if (_loading)
+        {
+            <p class="mb-empty">Memuat data barang…</p>
+        }
+        else if (_error != null)
+        {
+            <p class="mb-empty is-error">@_error</p>
+        }
+        else if (_items.Count == 0)
+        {
+            <p class="mb-empty">
+                @if (string.IsNullOrWhiteSpace(_search))
+                {
+                    @:Belum ada barang. Klik "Tambah Barang" untuk menambah.
+                }
+                else
+                {
+                    @:Tidak ada barang yang cocok dengan pencarian.
+                }
+            </p>
+        }
+        else if (_pageResult != null)
+        {
+            <div class="mb-grid">
+                @foreach (var item in _items)
+                {
+                    <article class="mb-product-card">
+                        <div class="mb-product-photo">
+                            @if (!string.IsNullOrWhiteSpace(item.Foto))
+                            {
+                                <img src="@GetFotoSrc(item.Foto)" alt="Foto @item.NamaBrg" loading="lazy" />
+                            }
+                            else
+                            {
+                                <span class="mb-photo-placeholder" aria-label="Tidak ada foto">📦</span>
+                            }
+                        </div>
+                        <div class="mb-product-body">
+                            <div class="mb-product-topline">
+                                <span class="mb-code">@item.KodeBrg</span>
+                                <span class="mb-stock">Stok @FormatNumber(item.Stok)</span>
+                            </div>
+                            <h2 class="mb-nama">@item.NamaBrg</h2>
+                            <div class="mb-meta">@BuildMeta(item)</div>
+                            @if (!string.IsNullOrWhiteSpace(item.Kelompok) && item.Kelompok != "-")
+                            {
+                                <div class="mb-group">@item.Kelompok</div>
+                            }
+                            <div class="mb-product-prices">
+                                @foreach (var d in item.Details)
+                                {
+                                    <div class="mb-product-price-row">
+                                        <div class="mb-product-unit">
+                                            <span class="mb-satuan-chip">@d.Satuan</span>
+                                            @if (d.SatuanDasar == 1)
+                                            {
+                                                <span class="mb-chip-dasar">dasar</span>
+                                            }
+                                            @if (d.PakaiHargaQty == 1 && d.HargaQty.Count > 0)
+                                            {
+                                                <span class="mb-chip-qty">@d.HargaQty.Count level harga qty</span>
+                                            }
+                                        </div>
+                                        <div class="mb-price-levels">
+                                            <span class="mb-price"><span class="mb-level-label">H1</span> @FormatRupiah(d.Harga)</span>
+                                            <span class="mb-price"><span class="mb-level-label">H2</span> @FormatRupiah(d.Harga2)</span>
+                                            <span class="mb-price"><span class="mb-level-label">H3</span> @FormatRupiah(d.Harga3)</span>
+                                        </div>
+                                    </div>
+                                }
+                                @if (item.Details.Count == 0)
+                                {
+                                    <span class="mb-meta">Belum ada harga satuan</span>
+                                }
+                            </div>
+                            <div class="mb-product-actions">
+                                <button type="button" class="mb-btn" @onclick="() => OpenEdit(item)">Ubah</button>
+                                <button type="button" class="mb-btn mb-btn-danger" @onclick="() => AskDelete(item)">Hapus</button>
+                            </div>
+                        </div>
+                    </article>
+                }
+            </div>
+
+            <div class="mb-pager">
+                <button type="button" class="mb-btn"
+                        disabled="@(!_pageResult.HasPrevious)"
+                        @onclick="() => GoToPageAsync(_pageResult.Page - 1)">‹ Sebelumnya</button>
+                <span class="mb-page-info">Halaman @_pageResult.Page dari @_pageResult.TotalPages (@_pageResult.TotalCount barang)</span>
+                <button type="button" class="mb-btn"
+                        disabled="@(!_pageResult.HasNext)"
+                        @onclick="() => GoToPageAsync(_pageResult.Page + 1)">Berikutnya ›</button>
+            </div>
+        }
+    </div>
+</div>
+
+@if (_editor != null)
+{
+    <div class="mb-modal-backdrop" @onclick="CloseEditor">
+        <div class="mb-modal" @onclick:stopPropagation="true">
+            <header class="mb-modal-head">
+                <h2>@(_editor.IsEdit ? $"Ubah Barang — {_editor.KodeBrg}" : "Tambah Barang")</h2>
+                <button type="button" class="mb-btn mb-btn-close" @onclick="CloseEditor">✕</button>
+            </header>
+
+            @if (!string.IsNullOrEmpty(_editorError))
+            {
+                <div class="settings-alert is-error" role="status">@_editorError</div>
+            }
+
+            <div class="mb-form">
+                <div class="mb-form-grid">
+                    <label>
+                        Kode Barang *
+                        <input class="login-input" @bind="_editor.KodeBrg" disabled="@_editor.IsEdit"
+                               maxlength="50" placeholder="mis. SM0001" />
+                    </label>
+                    <label>
+                        Nama Barang *
+                        <input class="login-input" @bind="_editor.NamaBrg" maxlength="255" />
+                    </label>
+                    <label>
+                        Ukuran
+                        <input class="login-input" @bind="_editor.Ukuran" maxlength="255" />
+                    </label>
+                    <label>
+                        Merk
+                        <input class="login-input" @bind="_editor.Merk" maxlength="255" />
+                    </label>
+                    <label>
+                        Supplier
+                        <input class="login-input" @bind="_editor.Supplier" maxlength="255" />
+                    </label>
+                    <label>
+                        Kelompok
+                        <input class="login-input" @bind="_editor.Kelompok" maxlength="255" />
+                    </label>
+                    <label>
+                        Tgl Awal
+                        <input type="date" class="login-input" @bind="_editor.TglAwal" />
+                    </label>
+                    <label>
+                        Stok Awal
+                        <input type="number" step="any" class="login-input" @bind="_editor.StokAwal" />
+                    </label>
+                    <label>
+                        Stok
+                        <input type="number" step="any" class="login-input" @bind="_editor.Stok" />
+                    </label>
+                </div>
+
+                <label class="mb-check">
+                    <input type="checkbox" checked="@(_editor.Dijual == 1)"
+                           @onchange="e => _editor.Dijual = (e.Value as bool? == true) ? (sbyte)1 : (sbyte)0" />
+                    Dijual (tampil di kasir)
+                </label>
+                <label>
+                    Catatan
+                    <textarea class="login-input mb-textarea" rows="2" @bind="_editor.Catatan"></textarea>
+                </label>
+                <div class="mb-photo-editor">
+                    <label for="barang-foto">Foto Barang</label>
+                    <InputFile id="barang-foto" class="login-input" accept="image/*" OnChange="OnFotoSelectedAsync" />
+                    @if (!string.IsNullOrWhiteSpace(_editor.Foto))
+                    {
+                        <div class="mb-photo-preview-wrap">
+                            <img class="mb-photo-preview" src="@GetFotoSrc(_editor.Foto)" alt="Preview foto @(_editor.NamaBrg)" />
+                            <button type="button" class="mb-btn mb-btn-danger" @onclick="RemoveFoto">Hapus foto</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="mb-photo-preview-wrap">
+                            <span class="mb-photo-placeholder" aria-hidden="true">📦</span>
+                            <span class="mb-meta">Belum ada foto</span>
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_fotoError))
+                    {
+                        <span class="mb-photo-error" role="alert">@_fotoError</span>
+                    }
+                </div>
+            </div>
+
+            <h3 class="mb-section-title">Satuan &amp; Harga</h3>
+            @foreach (var se in _editor.Details.Select((s, i) => (s, i)))
+            {
+                <div class="mb-satuan-card">
+                    <div class="mb-satuan-head">
+                        <strong>Satuan @(se.i + 1)</strong>
+                        <div class="mb-satuan-actions">
+                            <label class="mb-check">
+                                <input type="checkbox" checked="@(se.s.SatuanDasar == 1)"
+                                       @onchange="e => SetSatuanDasar(se.i, e.Value as bool? == true)" />
+                                Satuan dasar
+                            </label>
+                            <label class="mb-check">
+                                <input type="checkbox" checked="@(se.s.PakaiHargaQty == 1)"
+                                       @onchange="e => TogglePakaiQty(se.i, e.Value as bool? == true)" />
+                                Pakai harga qty
+                            </label>
+                            <button type="button" class="mb-btn mb-btn-danger"
+                                    disabled="@(_editor.Details.Count <= 1)"
+                                    @onclick="() => RemoveSatuan(se.i)">Hapus</button>
+                        </div>
+                    </div>
+
+                    <div class="mb-form-grid mb-form-grid-4">
+                        <label>
+                            Satuan *
+                            <input class="login-input" @bind="se.s.Satuan" maxlength="50" placeholder="mis. PCS" />
+                        </label>
+                        <label>
+                            Isi Satuan
+                            <input type="number" step="any" min="0" class="login-input" @bind="se.s.IsiSatuan" />
+                        </label>
+                        <label>
+                            HPP
+                            <input type="number" step="any" min="0" class="login-input" @bind="se.s.Hpp" />
+                        </label>
+                        <div></div>
+                        <label>
+                            Harga 1 *
+                            <input type="number" step="any" min="0" class="login-input" @bind="se.s.Harga" />
+                        </label>
+                        <label>
+                            Harga 2
+                            <input type="number" step="any" min="0" class="login-input" @bind="se.s.Harga2" />
+                        </label>
+                        <label>
+                            Harga 3
+                            <input type="number" step="any" min="0" class="login-input" @bind="se.s.Harga3" />
+                        </label>
+                    </div>
+
+                    <details class="mb-legacy">
+                        <summary>Kolom legacy (PL / SP / B1 / B2 / B3 / EC)</summary>
+                        <div class="mb-form-grid mb-form-grid-4">
+                            <label>PL <input type="number" step="any" class="login-input" @bind="se.s.PL" /></label>
+                            <label>SP <input type="number" step="any" class="login-input" @bind="se.s.Sp" /></label>
+                            <label>B1 <input type="number" step="any" class="login-input" @bind="se.s.B1" /></label>
+                            <label>B2 <input type="number" step="any" class="login-input" @bind="se.s.B2" /></label>
+                            <label>B3 <input type="number" step="any" class="login-input" @bind="se.s.B3" /></label>
+                            <label>EC <input type="number" step="any" class="login-input" @bind="se.s.Ec" /></label>
+                        </div>
+                    </details>
+
+                    @if (se.s.PakaiHargaQty == 1)
+                    {
+                        <div class="mb-qty-block">
+                            <table class="mb-qty-table">
+                                <thead>
+                                    <tr>
+                                        <th>Min Qty</th>
+                                        <th>Harga 1</th>
+                                        <th>Harga 2</th>
+                                        <th>Harga 3</th>
+                                        <th>Keterangan</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var qe in se.s.HargaQty.Select((q, i) => (q, i)))
+                                    {
+                                        <tr>
+                                            <td><input type="number" step="any" min="0" class="login-input mb-qty-input" @bind="qe.q.MinQty" /></td>
+                                            <td><input type="number" step="any" min="0" class="login-input mb-qty-input" @bind="qe.q.Harga" /></td>
+                                            <td><input type="number" step="any" min="0" class="login-input mb-qty-input" @bind="qe.q.Harga2" /></td>
+                                            <td><input type="number" step="any" min="0" class="login-input mb-qty-input" @bind="qe.q.Harga3" /></td>
+                                            <td><input class="login-input mb-qty-input" @bind="qe.q.Keterangan" maxlength="255" /></td>
+                                            <td>
+                                                <button type="button" class="mb-btn mb-btn-danger" @onclick="() => RemoveQty(se.i, qe.i)">✕</button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                            <button type="button" class="mb-btn" @onclick="() => AddQty(se.i)">+ Tambah Harga Qty</button>
+                        </div>
+                    }
+                </div>
+            }
+            <button type="button" class="mb-btn" @onclick="AddSatuan">+ Tambah Satuan</button>
+
+            <footer class="mb-modal-foot">
+                <button type="button" class="btn btn-outline" @onclick="CloseEditor">Batal</button>
+                <button type="button" class="btn btn-primary" disabled="@_saving" @onclick="SaveEditorAsync">
+                    @(_saving ? "Menyimpan…" : "Simpan")
+                </button>
+            </footer>
+        </div>
+    </div>
+}
+
+@if (_deleteTarget != null)
+{
+    <div class="mb-modal-backdrop" @onclick="CancelDelete">
+        <div class="mb-modal mb-modal-sm" @onclick:stopPropagation="true">
+            <h2>Hapus Barang</h2>
+            <p>
+                Yakin hapus <strong>@_deleteTarget.NamaBrg</strong> (@_deleteTarget.KodeBrg)?
+                Semua harga satuan &amp; qty break juga akan terhapus.
+            </p>
+            @if (!string.IsNullOrEmpty(_deleteError))
+            {
+                <div class="settings-alert is-error" role="status">@_deleteError</div>
+            }
+            <footer class="mb-modal-foot">
+                <button type="button" class="btn btn-outline" @onclick="CancelDelete">Batal</button>
+                <button type="button" class="mb-btn mb-btn-danger-solid" disabled="@_deleting" @onclick="ConfirmDeleteAsync">
+                    @(_deleting ? "Menghapus…" : "Ya, Hapus")
+                </button>
+            </footer>
+        </div>
+    </div>
+}

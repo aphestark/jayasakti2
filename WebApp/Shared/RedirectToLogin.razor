@@ -1,0 +1,14 @@
+@inject NavigationManager Navigation
+
+@code {
+    protected override void OnInitialized()
+    {
+        // Simpan halaman asal agar setelah login bisa kembali ke sana.
+        var target = Navigation.ToBaseRelativePath(Navigation.Uri);
+        var returnUrl = string.IsNullOrWhiteSpace(target) || target.StartsWith("login", StringComparison.OrdinalIgnoreCase)
+            ? string.Empty
+            : $"?returnUrl={Uri.EscapeDataString("/" + target.TrimStart('/'))}";
+
+        Navigation.NavigateTo($"/login{returnUrl}", replace: true);
+    }
+}

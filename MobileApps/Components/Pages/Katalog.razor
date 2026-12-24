@@ -1,0 +1,496 @@
+@page "/katalog"
+@layout KatalogLayout
+@using System.Text.Json
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+<div class="app-container">
+    <div class="header">
+        <span class="back-btn" @onclick="GoBack">&#10094;</span>
+        <h2>Pilih Produk</h2>
+        <span class="cart-icon-wrapper" @onclick="GoToCart" title="Keranjang">
+            <span class="cart-icon">&#128722;</span>
+            @if (cartCount > 0)
+            {
+                <span class="cart-badge">@(cartCount > 99 ? "99+" : cartCount.ToString())</span>
+            }
+        </span>
+    </div>
+
+    <div class="content">
+        <div class="search-container">
+            <span class="search-icon">&#128269;</span>
+            <input type="text" placeholder="Cari Barang..."
+                   value="@searchText"
+                   @oninput="HandleSearchInput" />
+        </div>
+
+        <div class="filters">
+            <select class="kategori-select" @bind="selectedFilterName" @bind:after="OnFilterChanged">
+                @foreach (var f in filters)
+                {
+                    <option value="@f.name">@f.name</option>
+                }
+            </select>
+        </div>
+
+        @if (string.IsNullOrEmpty(errorMessage))
+        {
+            @if (filteredProducts.Count == 0 && !string.IsNullOrEmpty(searchText))
+            {
+                <div class="empty-msg">Tidak ada barang ditemukan</div>
+            }
+            <div class="product-grid">
+                @foreach (var product in filteredProducts)
+                {
+                    <div class="product-card">
+                        <div class="prod-name">@product.NamaBrg</div>
+                        <div class="prod-price">@product.Kelompok</div>
+                        <div class="prod-price">@product.Ukuran</div>
+                        <div class="prod-price">Stok : @product.Stok</div>
+                        <div class="card-bottom">
+                            <div></div>
+                            @if (product.Stok is > 0)
+                            {
+                                <button class="add-btn" @onclick="() => ChoosePrice(product)">+</button>
+                            }
+                            else
+                            {
+                                <span class="out-of-stock">Habis</span>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="error-msg">@errorMessage</div>
+            <button class="retry-btn" @onclick="LoadDataAsync">Coba Lagi</button>
+        }
+    </div>
+
+    @if (showModal && selectedProduct is not null)
+    {
+        <div class="modal-overlay" @onclick="CloseModal">
+            <div class="modal-content" @onclick:stopPropagation="true">
+                <div class="modal-header">
+                    <h3>@selectedProduct.NamaBrg</h3>
+                    <span class="modal-close" @onclick="CloseModal">&times;</span>
+                </div>
+
+                <div class="modal-body">
+                    @if (selectedProduct.PriceOptions.Count > 0)
+                    {
+                        <div class="price-options">
+                            @for (int i = 0; i < selectedProduct.PriceOptions.Count; i++)
+                            {
+                                var idx = i;
+                                var opt = selectedProduct.PriceOptions[idx];
+                                <div class="price-option @(selectedPriceIndex == idx ? "selected" : "")"
+                                     @onclick="() => SelectPriceOption(idx)">
+                                    <span class="po-satuan">@opt.Satuan</span>
+                                    <span class="po-harga">@opt.HargaFormatted</span>
+                                </div>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="price-option selected">
+                            <span class="po-satuan">-</span>
+                            <span class="po-harga">@selectedProduct.HargaFormatted</span>
+                        </div>
+                    }
+
+                    <div class="qty-section">
+                        <span class="qty-label">Jumlah</span>
+                        <div class="qty-control">
+                            <button class="qty-btn" @onclick="DecrementQty">-</button>
+                            <span class="qty-val">@modalQty</span>
+                            <button class="qty-btn" @onclick="IncrementQty">+</button>
+                        </div>
+                    </div>
+
+                    @if (selectedProduct.PriceOptions.Count > 0)
+                    {
+                        var selected = selectedProduct.PriceOptions[selectedPriceIndex];
+                        <div class="modal-total">
+                            Total: @((selected.Harga * modalQty).ToString("#,##0", System.Globalization.CultureInfo.InvariantCulture))
+                        </div>
+                    }
+                </div>
+
+                <div class="modal-footer">
+                    <button class="btn-cancel" @onclick="CloseModal">Batal</button>
+                    <button class="btn-add-cart" @onclick="AddToCart">Tambah ke Keranjang</button>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
+    private string searchText = string.Empty;
+    private string errorMessage = string.Empty;
+    private string selectedFilterName = "Semua";
+    private List<Product> products = [];
+    private List<Product> filteredProducts = [];
+    private List<FilterItem> filters = [new() { name = "Semua", IsSelected = true }];
+
+    private bool showModal;
+    private Product? selectedProduct;
+    private int modalQty = 1;
+    private int selectedPriceIndex;
+    private int cartCount;
+
+    private class Product
+    {
+        public string KodeBrg { get; set; } = string.Empty;
+        public string NamaBrg { get; set; } = string.Empty;
+        public string Ukuran { get; set; } = string.Empty;
+        public string Merk { get; set; } = string.Empty;
+        public string Kelompok { get; set; } = string.Empty;
+        public double? Stok { get; set; }
+        public decimal Harga { get; set; }
+        public string HargaFormatted => Harga > 0
+            ? "Rp " + Harga.ToString("#,##0", System.Globalization.CultureInfo.InvariantCulture)
+            : "Rp 0";
+        public List<PriceOption> PriceOptions { get; set; } = [];
+    }
+
+    private class PriceOption
+    {
+        public string Satuan { get; set; } = string.Empty;
+        public decimal Harga { get; set; }
+        public string HargaFormatted => Harga > 0
+            ? "Rp " + Harga.ToString("#,##0", System.Globalization.CultureInfo.InvariantCulture)
+            : "Rp 0";
+    }
+
+    private class FilterItem
+    {
+        public string name { get; set; } = string.Empty;
+        public bool IsSelected { get; set; }
+    }
+
+    private static readonly string StorageKey = "server_ip";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.WhenAll(LoadDataAsync(), LoadCartCountAsync());
+    }
+
+    private async Task<string> GetServerIpAsync()
+    {
+        try
+        {
+            return await JS.InvokeAsync<string>("localStorage.getItem", StorageKey) ?? string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        errorMessage = string.Empty;
+
+        try
+        {
+            var baseUrl = BackendUrl.Resolve(await GetServerIpAsync());
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+
+            var categoriesJson = await http.GetStringAsync($"{baseUrl}/api/barang/kategori");
+            var categories = JsonSerializer.Deserialize<List<CategoryDto>>(categoriesJson, JsonOptions);
+            if (categories is not null && categories.Count > 0)
+            {
+                filters =
+                [
+                    new FilterItem { name = "Semua", IsSelected = true },
+                    ..categories.Select(c => new FilterItem { name = c.name?.Trim() ?? string.Empty })
+                ];
+            }
+
+            // Muat SEMUA produk (loop semua halaman) agar setiap kategori di
+            // dropdown memiliki item-nya. Sebelumnya hanya 50 produk pertama
+            // yang dimuat sehingga banyak kategori tampil kosong.
+            var allItems = new List<BarangDto>();
+            const int pageSize = 200; // batas maksimal di backend
+            var page = 1;
+            while (true)
+            {
+                var result = JsonSerializer.Deserialize<PagedDto>(
+                    await http.GetStringAsync($"{baseUrl}/api/barang?page={page}&pageSize={pageSize}"),
+                    JsonOptions);
+
+                if (result?.Items is null || result.Items.Count == 0)
+                    break;
+
+                allItems.AddRange(result.Items);
+                if (result.Items.Count < pageSize || allItems.Count >= result.TotalCount)
+                    break;
+                page++;
+            }
+
+            products = allItems
+                .Select(MapToProduct)
+                .Where(p => p is not null)
+                .Select(p => p!)
+                .ToList();
+
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Gagal memuat data: {ex.Message}";
+        }
+    }
+
+    private async void HandleSearchInput(ChangeEventArgs e)
+    {
+        searchText = e?.Value?.ToString() ?? string.Empty;
+        await SearchProductsAsync();
+    }
+
+    private async Task SearchProductsAsync()
+    {
+        var keyword = searchText.Trim();
+        if (string.IsNullOrWhiteSpace(keyword))
+        {
+            ApplyFilters();
+            return;
+        }
+
+        try
+        {
+            var baseUrl = BackendUrl.Resolve(await GetServerIpAsync());
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            var json = await http.GetStringAsync($"{baseUrl}/api/barang/search?keyword={keyword}&maxResults=100");
+            var results = JsonSerializer.Deserialize<List<BarangDto>>(json, JsonOptions);
+            products = results?.Select(MapToProduct).Where(p => p is not null).Select(p => p!).ToList() ?? [];
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Gagal mencari: {ex.Message}";
+        }
+    }
+
+    private void OnFilterChanged()
+    {
+        foreach (var f in filters)
+            f.IsSelected = f.name == selectedFilterName;
+        ApplyFilters();
+    }
+
+    private void ChoosePrice(Product product)
+    {
+        selectedProduct = product;
+        modalQty = 1;
+        selectedPriceIndex = 0;
+        showModal = true;
+    }
+
+    private void CloseModal()
+    {
+        showModal = false;
+        selectedProduct = null;
+    }
+
+    private void IncrementQty()
+    {
+        modalQty++;
+    }
+
+    private void DecrementQty()
+    {
+        if (modalQty > 1)
+            modalQty--;
+    }
+
+    private void SelectPriceOption(int index)
+    {
+        selectedPriceIndex = index;
+    }
+
+    private async Task AddToCart()
+    {
+        if (selectedProduct is null || selectedProduct.PriceOptions.Count == 0)
+            return;
+
+        var option = selectedProduct.PriceOptions[selectedPriceIndex];
+        var cartItem = new
+        {
+            selectedProduct.KodeBrg,
+            selectedProduct.NamaBrg,
+            option.Satuan,
+            option.Harga,
+            Qty = modalQty,
+            Subtotal = option.Harga * modalQty
+        };
+
+        try
+        {
+            var existingJson = await JS.InvokeAsync<string>("localStorage.getItem", "cart") ?? "[]";
+            var cart = JsonSerializer.Deserialize<List<CartItem>>(existingJson, JsonOptions) ?? [];
+
+            var existing = cart.FirstOrDefault(c => c.KodeBrg == cartItem.KodeBrg && c.Satuan == cartItem.Satuan);
+            if (existing is not null)
+            {
+                existing.Qty += modalQty;
+                existing.Subtotal = existing.Harga * existing.Qty;
+            }
+            else
+            {
+                cart.Add(new CartItem
+                {
+                    KodeBrg = cartItem.KodeBrg,
+                    NamaBrg = cartItem.NamaBrg,
+                    Satuan = cartItem.Satuan,
+                    Harga = cartItem.Harga,
+                    Qty = cartItem.Qty,
+                    Subtotal = cartItem.Subtotal
+                });
+            }
+
+            await JS.InvokeVoidAsync("localStorage.setItem", "cart", JsonSerializer.Serialize(cart, JsonOptions));
+            cartCount = cart.Sum(c => c.Qty);
+        }
+        catch
+        {
+            // silently fail; cart is best-effort
+        }
+
+        CloseModal();
+    }
+
+    private class CartItem
+    {
+        public string KodeBrg { get; set; } = string.Empty;
+        public string NamaBrg { get; set; } = string.Empty;
+        public string Satuan { get; set; } = string.Empty;
+        public decimal Harga { get; set; }
+        public int Qty { get; set; }
+        public decimal Subtotal { get; set; }
+    }
+
+    private void GoBack()
+    {
+        // TODO: navigasi kembali
+    }
+
+    private void GoToCart()
+    {
+        Navigation.NavigateTo("/keranjang");
+    }
+
+    private async Task LoadCartCountAsync()
+    {
+        try
+        {
+            var json = await JS.InvokeAsync<string>("localStorage.getItem", "cart") ?? "[]";
+            var cart = JsonSerializer.Deserialize<List<CartItem>>(json, JsonOptions) ?? [];
+            cartCount = cart.Sum(c => c.Qty);
+            StateHasChanged();
+        }
+        catch
+        {
+            cartCount = 0;
+        }
+    }
+
+    private void ApplyFilters()
+    {
+        var keyword = searchText.Trim().ToLowerInvariant();
+        var selected = selectedFilterName;
+
+        var query = products.AsEnumerable();
+
+        if (selected != "Semua")
+        {
+            // Trim + case-insensitive: nilai kelompok dari DB bisa punya spasi tambahan.
+            var sel = selected.Trim();
+            query = query.Where(p => string.Equals(p.Kelompok?.Trim(), sel, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrWhiteSpace(keyword))
+            query = query.Where(p => p.NamaBrg.ToLowerInvariant().Contains(keyword));
+
+        filteredProducts = query.ToList();
+    }
+
+    private static Product? MapToProduct(BarangDto item)
+    {
+        if (item is null)
+            return null;
+
+        var priceOptions = (item.Details is not null && item.Details.Count > 0)
+            ? item.Details
+                .Select(d =>
+                {
+                    var h = d.Ec ?? d.B1 ?? d.PL ?? d.Sp ?? d.Hpp ?? 0m;
+                    return new PriceOption { Satuan = d.Satuan, Harga = h };
+                })
+                .ToList()
+            : [];
+
+        // Harga kartu = harga positif terkecil (agar kartu tidak "Rp 0"
+        // padahal satuan lain punya harga); satuan dgn harga 0 tetap tampil di pilihan.
+        var harga = priceOptions.Where(p => p.Harga > 0).Select(p => p.Harga).DefaultIfEmpty(0m).Min();
+
+        return new Product
+        {
+            KodeBrg = item.KodeBrg,
+            NamaBrg = item.NamaBrg,
+            Ukuran = item.Ukuran,
+            Merk = item.Merk,
+            Kelompok = item.Kelompok,
+            Stok = item.Stok,
+            Harga = harga,
+            PriceOptions = priceOptions
+        };
+    }
+
+    // ─── DTO lokal ───
+    private class PagedDto
+    {
+        public int Page { get; set; }
+        public int PageSize { get; set; }
+        public int TotalCount { get; set; }
+        public List<BarangDto> Items { get; set; } = [];
+    }
+
+    private class BarangDto
+    {
+        public string KodeBrg { get; set; } = string.Empty;
+        public string NamaBrg { get; set; } = string.Empty;
+        public string Ukuran { get; set; } = string.Empty;
+        public string Merk { get; set; } = string.Empty;
+        public string Kelompok { get; set; } = string.Empty;
+        public double? Stok { get; set; }
+        public List<DetailDto>? Details { get; set; }
+    }
+
+    private class DetailDto
+    {
+        public int Id { get; set; }
+        public string Satuan { get; set; } = string.Empty;
+        public double? IsiSatuan { get; set; }
+        public decimal? Hpp { get; set; }
+        public decimal? PL { get; set; }
+        public decimal? Sp { get; set; }
+        public decimal? B1 { get; set; }
+        public decimal? B2 { get; set; }
+        public decimal? B3 { get; set; }
+        public decimal? Ec { get; set; }
+    }
+
+    private class CategoryDto
+    {
+        public string name { get; set; } = string.Empty;
+    }
+}

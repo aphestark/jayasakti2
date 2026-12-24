@@ -1,0 +1,299 @@
+﻿@page "/"
+@using System.Globalization
+@attribute [Authorize]
+@inject AuthenticationStateProvider AuthStateProvider
+@inject StoreSettings Store
+@implements IDisposable
+
+<PageTitle>Dashboard · @Store.StoreName</PageTitle>
+
+<div class="dashboard">
+    <header class="page-header">
+        <div>
+            <h1 class="page-title">Dashboard</h1>
+            <p class="page-subtitle">
+                Selamat datang, <strong>@_namaOperator</strong>
+                @if (!string.IsNullOrEmpty(_areaLabel))
+                {
+                    <span class="page-subtitle-area">· Area @_areaLabel</span>
+                }
+            </p>
+        </div>
+        <div class="header-actions">
+            <button type="button" class="btn btn-secondary">7 Hari Terakhir</button>
+            <button type="button" class="btn btn-primary">+ Transaksi Baru</button>
+        </div>
+    </header>
+
+    <section class="kpi-grid">
+        <div class="card kpi-card">
+            <div class="kpi-label">Penjualan Hari Ini</div>
+            <div class="kpi-value">Rp 4.850.000</div>
+            <div class="kpi-delta up">▲ 12% dari kemarin</div>
+        </div>
+
+        <div class="card kpi-card">
+            <div class="kpi-label">Laba Kotor</div>
+            <div class="kpi-value">Rp 1.120.000</div>
+            <div class="kpi-delta up">▲ 8% dari kemarin</div>
+        </div>
+
+        <div class="card kpi-card">
+            <div class="kpi-label">Transaksi</div>
+            <div class="kpi-value">86</div>
+            <div class="kpi-delta down">▼ 3% dari kemarin</div>
+        </div>
+
+        <div class="card kpi-card warning">
+            <div class="kpi-label">Stok Menipis</div>
+            <div class="kpi-value">14 produk</div>
+            <a class="kpi-link" href="#">Lihat &amp; restock →</a>
+        </div>
+    </section>
+
+    <section class="dashboard-row">
+        <div class="card chart-card">
+            <h2 class="card-title">Tren Penjualan 7 Hari</h2>
+            <svg class="sales-chart" viewBox="0 0 720 270" role="img" aria-label="Tren penjualan 7 hari">
+                <defs>
+                    <linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#1F5EFF" stop-opacity="0.22" />
+                        <stop offset="100%" stop-color="#1F5EFF" stop-opacity="0.02" />
+                    </linearGradient>
+                </defs>
+
+                <text x="54" y="24" class="chart-axis-label" text-anchor="end">6 jt</text>
+                <text x="54" y="88" class="chart-axis-label" text-anchor="end">4 jt</text>
+                <text x="54" y="152" class="chart-axis-label" text-anchor="end">2 jt</text>
+                <text x="54" y="216" class="chart-axis-label" text-anchor="end">0</text>
+
+                <line x1="72" y1="20" x2="696" y2="20" class="chart-grid" />
+                <line x1="72" y1="84" x2="696" y2="84" class="chart-grid" />
+                <line x1="72" y1="148" x2="696" y2="148" class="chart-grid" />
+                <line x1="72" y1="212" x2="696" y2="212" class="chart-grid" />
+
+                <path d="@BuildAreaPath()" fill="url(#salesFill)" />
+                <path d="@BuildLinePath()" class="chart-line" />
+
+                @for (var i = 0; i < Charts.Length; i++)
+                {
+                    var point = Charts[i];
+                    <circle cx="@F(point.X)" cy="@F(point.Y)" r="4.5" class="chart-point" />
+                }
+
+                <text x="88" y="238" class="chart-axis-label" text-anchor="middle">Min</text>
+                <text x="187.33" y="238" class="chart-axis-label" text-anchor="middle">Sen</text>
+                <text x="286.67" y="238" class="chart-axis-label" text-anchor="middle">Sel</text>
+                <text x="386" y="238" class="chart-axis-label" text-anchor="middle">Rab</text>
+                <text x="485.33" y="238" class="chart-axis-label" text-anchor="middle">Kam</text>
+                <text x="584.67" y="238" class="chart-axis-label" text-anchor="middle">Jum</text>
+                <text x="684" y="238" class="chart-axis-label" text-anchor="middle">Sab</text>
+            </svg>
+        </div>
+
+        <div class="card donut-card">
+            <h2 class="card-title">Metode Pembayaran</h2>
+            <div class="donut-body">
+                <svg class="donut-svg" viewBox="0 0 140 140" role="img" aria-label="Metode pembayaran">
+                    <g transform="rotate(-90 70 70)">
+                        @for (var i = 0; i < Payments.Length; i++)
+                        {
+                            var payment = Payments[i];
+                            <circle class="donut-seg" cx="70" cy="70" r="52"
+                                    stroke="@payment.Color"
+                                    stroke-dasharray="@DashArray(payment.Percent)"
+                                    stroke-dashoffset="@DashOffset(i)" />
+                        }
+                    </g>
+                </svg>
+
+                <div class="legend">
+                    @foreach (var payment in Payments)
+                    {
+                        <div class="legend-item">
+                            <span class="legend-swatch" style="background: @payment.Color"></span>
+                            <span class="legend-name">@payment.Label</span>
+                            <span class="legend-pct">@F(payment.Percent)%</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="bottom-grid">
+        <div class="card list-card">
+            <h2 class="list-title">Produk Terlaris</h2>
+            @foreach (var product in TopProducts)
+            {
+                <div class="best-row">
+                    <div class="best-row-head">
+                        <span class="best-name">@product.Name</span>
+                        <span class="best-count">@product.Count</span>
+                    </div>
+                    <div class="bar-track">
+                        <div class="bar-fill" style="width: @F(product.Count * 100.0 / MaxProductCount)%"></div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="card list-card">
+            <h2 class="list-title">Transaksi Terbaru</h2>
+            @foreach (var tx in RecentTransactions)
+            {
+                <div class="tx-row">
+                    <div>
+                        <div class="tx-invoice">@tx.Invoice</div>
+                        <div class="tx-meta">@tx.Time · @tx.Cashier</div>
+                    </div>
+                    <div class="tx-right">
+                        <div class="tx-amount">@tx.Amount</div>
+                        <div class="tx-status @(tx.Paid ? "paid" : "debt")">@(tx.Paid ? "Lunas" : "Piutang")</div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="card list-card">
+            <h2 class="list-title">Peringatan Stok</h2>
+            @foreach (var item in StockWarnings)
+            {
+                <div class="stock-row">
+                    <div>
+                        <div class="stock-name">@item.Name</div>
+                        <div class="stock-warn @(item.Critical ? "critical" : "")">Sisa @item.Remaining (min. @item.Minimum)</div>
+                    </div>
+                    <button type="button" class="btn btn-outline">Restock</button>
+                </div>
+            }
+        </div>
+    </section>
+</div>
+
+@code {
+    private string _namaOperator = string.Empty;
+    private string _areaLabel = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Store.EnsureInitializedAsync();
+
+        // Halaman ini sudah dilindungi [Authorize]; data operator dipakai
+        // hanya untuk sapaan di header.
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (state.User.Identity?.IsAuthenticated != true)
+            return;
+
+        _namaOperator = state.User.Identity.Name ?? string.Empty;
+
+        var areaClaim = state.User.FindFirst("areaTran")?.Value;
+        _areaLabel = areaClaim switch
+        {
+            "1" => "Grosir",
+            "2" => "Retail",
+            "3" => "Semua",
+            _ => string.Empty
+        };
+
+        Store.Changed += OnStoreChanged;
+    }
+
+    private void OnStoreChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Store.Changed -= OnStoreChanged;
+    }
+
+    private static readonly (string Day, double Value)[] SalesData =
+    {
+        ("Min", 2.5), ("Sen", 3.2), ("Sel", 2.8), ("Rab", 4.3),
+        ("Kam", 3.7), ("Jum", 5.1), ("Sab", 5.4)
+    };
+
+    private static readonly (double X, double Y)[] Charts = BuildCharts();
+
+    private static readonly (string Label, double Percent, string Color)[] Payments =
+    {
+        ("Tunai", 40, "#14213D"),
+        ("QRIS", 35, "#38BDF8"),
+        ("Transfer", 15, "#F59E0B"),
+        ("Kartu", 10, "#64748B")
+    };
+
+    private static readonly (string Name, int Count)[] TopProducts =
+    {
+        ("Beras 5 kg", 120),
+        ("Minyak Goreng 2 L", 96),
+        ("Gula Pasir 1 kg", 74),
+        ("Mi Instan", 58),
+        ("Air Mineral 600 ml", 41)
+    };
+
+    private const int MaxProductCount = 120;
+
+    private static readonly (string Invoice, string Time, string Cashier, string Amount, bool Paid)[] RecentTransactions =
+    {
+        ("INV-0086", "14:32", "Kasir Ani", "Rp 125.000", true),
+        ("INV-0085", "14:18", "Kasir Budi", "Rp 48.500", true),
+        ("INV-0084", "13:55", "Kasir Ani", "Rp 310.000", false),
+        ("INV-0083", "13:40", "Kasir Budi", "Rp 72.000", true)
+    };
+
+    private static readonly (string Name, int Remaining, int Minimum, bool Critical)[] StockWarnings =
+    {
+        ("Susu UHT 1 L", 3, 12, true),
+        ("Telur 1 kg", 5, 15, true),
+        ("Sabun Cuci 800 g", 8, 10, false),
+        ("Kopi Sachet", 20, 25, false)
+    };
+
+    private const double DonutCircumference = 2 * Math.PI * 52;
+    private const double DonutGap = 2.5;
+
+    private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static (double X, double Y)[] BuildCharts()
+    {
+        var points = new (double X, double Y)[SalesData.Length];
+        for (var i = 0; i < SalesData.Length; i++)
+        {
+            var x = 88 + i * (684 - 88) / (double)(SalesData.Length - 1);
+            var y = 212 - SalesData[i].Value / 6.0 * 192.0;
+            points[i] = (x, y);
+        }
+        return points;
+    }
+
+    private static string BuildLinePath()
+    {
+        var parts = new string[Charts.Length];
+        for (var i = 0; i < Charts.Length; i++)
+        {
+            parts[i] = $"{(i == 0 ? "M" : "L")}{F(Charts[i].X)},{F(Charts[i].Y)}";
+        }
+        return string.Join(" ", parts);
+    }
+
+    private static string BuildAreaPath()
+    {
+        return $"{BuildLinePath()} L{F(Charts[^1].X)},212 L{F(Charts[0].X)},212 Z";
+    }
+
+    private static string DashArray(double percent)
+    {
+        var length = percent / 100.0 * DonutCircumference - DonutGap;
+        return $"{F(length)} {F(DonutCircumference - length)}";
+    }
+
+    private static string DashOffset(int index)
+    {
+        var start = 0.0;
+        for (var i = 0; i < index; i++)
+        {
+            start += Payments[i].Percent / 100.0 * DonutCircumference;
+        }
+        return F(-start);
+    }
+}

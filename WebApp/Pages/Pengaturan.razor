@@ -1,0 +1,150 @@
+﻿@page "/pengaturan"
+@attribute [Authorize]
+@inject StoreSettings Store
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Pengaturan · @Store.StoreName</PageTitle>
+
+<div class="settings">
+    <header class="page-header">
+        <div>
+            <h1 class="page-title">Pengaturan</h1>
+            <p class="page-subtitle">Identitas toko yang tampil di aplikasi</p>
+        </div>
+    </header>
+
+    <div class="card settings-card">
+        <h2 class="card-title">Identitas Toko</h2>
+        <p class="settings-hint">
+            Nama toko tersimpan di <strong>database</strong> sehingga berlaku untuk semua
+            komputer yang membuka aplikasi ini. Perubahan langsung berlaku tanpa build ulang.
+        </p>
+
+        @if (!string.IsNullOrEmpty(_statusMessage))
+        {
+            <div class="settings-alert @(_statusIsError ? "is-error" : "is-success")" role="status">
+                @_statusMessage
+            </div>
+        }
+
+        <EditForm Model="_model" OnValidSubmit="SaveAsync">
+            <div class="settings-field">
+                <label for="storeName">Nama Toko / Aplikasi</label>
+                <input id="storeName"
+                       class="login-input"
+                       @bind="_model.StoreName"
+                       @bind:event="oninput"
+                       maxlength="60"
+                       placeholder="Contoh: Jaya Sakti 2" />
+                <span class="settings-help">Maksimal 60 karakter.</span>
+            </div>
+
+            <div class="settings-field">
+                <label for="tagline">Tagline</label>
+                <input id="tagline"
+                       class="login-input"
+                       @bind="_model.Tagline"
+                       @bind:event="oninput"
+                       maxlength="80"
+                       placeholder="Contoh: Panel Administrasi" />
+                <span class="settings-help">Tampil di bawah nama toko pada halaman login.</span>
+            </div>
+
+            <div class="settings-preview">
+                <span class="settings-preview-label">Pratinjau</span>
+                <div class="settings-preview-box">
+                    <div class="login-logo">@Store.Initials</div>
+                    <div>
+                        <div class="settings-preview-name">@Store.StoreName</div>
+                        <div class="settings-preview-tagline">@Store.Tagline</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="settings-actions">
+                <button type="submit" class="btn btn-primary" disabled="@_isSaving">
+                    @(_isSaving ? "Menyimpan…" : "Simpan")
+                </button>
+                <button type="button" class="btn btn-secondary" @onclick="ResetAsync" disabled="@_isSaving">
+                    Muat Ulang dari Database
+                </button>
+            </div>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    private SettingsModel _model = new();
+    private string? _statusMessage;
+    private bool _statusIsError;
+    private bool _isSaving;
+
+    private class SettingsModel
+    {
+        public string StoreName { get; set; } = string.Empty;
+        public string Tagline { get; set; } = string.Empty;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Store.EnsureInitializedAsync();
+        SyncModelFromStore();
+        Store.Changed += OnStoreChanged;
+    }
+
+    private void SyncModelFromStore()
+    {
+        _model.StoreName = Store.StoreName;
+        _model.Tagline = Store.Tagline;
+    }
+
+    private void OnStoreChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_model.StoreName))
+        {
+            _statusIsError = true;
+            _statusMessage = "Nama toko tidak boleh kosong.";
+            return;
+        }
+
+        _isSaving = true;
+
+        try
+        {
+            var error = await Store.SaveAsync(_model.StoreName, _model.Tagline);
+
+            if (error != null)
+            {
+                _statusIsError = true;
+                _statusMessage = error;
+                return;
+            }
+
+            SyncModelFromStore();
+            _statusIsError = false;
+            _statusMessage = "Identitas toko berhasil disimpan ke database.";
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private async Task ResetAsync()
+    {
+        // "Kembalikan Default" memuat ulang nilai yang tersimpan di database.
+        await Store.EnsureInitializedAsync();
+        SyncModelFromStore();
+
+        _statusIsError = false;
+        _statusMessage = "Form diisi ulang dari nilai tersimpan di database.";
+    }
+
+    public void Dispose()
+    {
+        Store.Changed -= OnStoreChanged;
+    }
+}

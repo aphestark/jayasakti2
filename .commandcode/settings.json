@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Shell(dotnet:*)",
+      "powershell",
+      "Shell(agent-browser:*)",
+      "Shell(kill:*)"
+    ],
+    "deny": [],
+    "defaultMode": "default"
+  }
+}

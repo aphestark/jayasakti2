@@ -1,0 +1,87 @@
+﻿@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+@inject StoreSettings Store
+@inject IJSRuntime JS
+@implements IDisposable
+
+<div class="brand" title="@Store.StoreName">@Store.StoreName</div>
+
+<nav class="sidebar-nav">
+    <NavLink class="nav-item" href="" Match="NavLinkMatch.All">Dashboard</NavLink>
+    <a class="nav-item" href="#">Kasir</a>
+    <NavLink class="nav-item" href="master-barang">Master Barang</NavLink>
+    <a class="nav-item" href="#">Stok &amp; Inventori</a>
+    <a class="nav-item" href="#">Pembelian</a>
+    <a class="nav-item" href="#">Pelanggan</a>
+    <a class="nav-item" href="#">Laporan</a>
+    <NavLink class="nav-item" href="pengaturan">Pengaturan</NavLink>
+</nav>
+
+<div class="sidebar-footer">
+    @if (!string.IsNullOrEmpty(_userName))
+    {
+        <div class="sidebar-user">
+            <span class="sidebar-user-label">Login sebagai</span>
+            <span class="sidebar-user-name">@_userName</span>
+        </div>
+    }
+    <button type="button" class="sidebar-logout" @onclick="HandleLogoutAsync" disabled="@_isLoggingOut">
+        @(_isLoggingOut ? "Keluar…" : "Keluar")
+    </button>
+</div>
+
+@code {
+    private string? _userName;
+    private bool _isLoggingOut;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Store.EnsureInitializedAsync();
+
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        _userName = state.User.Identity?.IsAuthenticated == true
+            ? state.User.Identity.Name
+            : null;
+
+        // Judul tab browser mengikuti nama toko.
+        await UpdateDocumentTitleAsync();
+        Store.Changed += OnStoreChanged;
+    }
+
+    private async void OnStoreChanged()
+    {
+        await UpdateDocumentTitleAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task UpdateDocumentTitleAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("setDocumentTitle", Store.StoreName);
+        }
+        catch
+        {
+            // best-effort: judul tab bukan hal kritis
+        }
+    }
+
+    public void Dispose()
+    {
+        Store.Changed -= OnStoreChanged;
+    }
+
+    private async Task HandleLogoutAsync()
+    {
+        if (_isLoggingOut)
+            return;
+
+        _isLoggingOut = true;
+
+        var provider = (TokenAuthenticationStateProvider)AuthStateProvider;
+        await provider.MarkUserAsLoggedOutAsync();
+
+        Navigation.NavigateTo("/login", replace: true);
+    }
+}
+

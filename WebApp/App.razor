@@ -1,0 +1,19 @@
+﻿<CascadingAuthenticationState>
+    <Router AppAssembly="@typeof(App).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)">
+                <NotAuthorized>
+                    @* Halaman ber-[Authorize] yang diakses tanpa sesi valid. *@
+                    <RedirectToLogin />
+                </NotAuthorized>
+                <Authorizing>
+                    <div class="auth-loading">
+                        <div class="auth-loading-spinner"></div>
+                        <p>Memeriksa sesi…</p>
+                    </div>
+                </Authorizing>
+            </AuthorizeRouteView>
+            <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+        </Found>
+    </Router>
+</CascadingAuthenticationState>

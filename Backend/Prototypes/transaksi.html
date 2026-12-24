@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Transaksi Penjualan</title>
+    <style>
+        * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 0; }
+        body { background-color: #f0f2f5; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        .app-container { width: 100%; max-width: 400px; background-color: #ffffff; height: 750px; border-radius: 30px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); overflow: hidden; display: flex; flex-direction: column; position: relative; border: 8px solid #fff; }
+        
+        /* Header */
+        .header { background-color: #0b499e; color: white; padding: 20px; display: flex; align-items: center; }
+        .header h2 { font-size: 18px; font-weight: 600; flex: 1; text-align: center; margin-right: 20px;}
+        .back-btn { font-size: 20px; cursor: pointer; }
+        
+        /* Content */
+        .content { padding: 20px; flex: 1; display: flex; flex-direction: column; }
+        
+        /* Scan Button */
+        .scan-btn { display: flex; justify-content: center; align-items: center; gap: 10px; width: 100%; padding: 12px; background: #eef2f9; border: 1px solid #dbe4f0; border-radius: 8px; font-weight: 600; color: #0b499e; margin-bottom: 20px; cursor: pointer; }
+        .barcode-icon { font-size: 20px; }
+        
+        /* Summary List */
+        .summary-list { border-top: 1px solid #eee; border-bottom: 1px solid #eee; padding: 10px 0; margin-bottom: 15px; }
+        .row-item { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #f0f0f0; }
+        .row-item:last-child { border-bottom: none; }
+        .item-left { display: flex; flex-direction: column; }
+        .item-name-main { font-weight: 600; font-size: 15px; }
+        .item-sub-price { font-size: 13px; color: #666; margin-top: 2px; }
+        .item-right { font-weight: 600; font-size: 15px; }
+
+        /* Totals */
+        .totals { padding: 15px 0; border-top: 1px solid #eee; }
+        .total-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 15px; }
+        .total-row.discount { color: #333; }
+        .grand-total { display: flex; justify-content: space-between; padding-top: 15px; border-top: 1px solid #eee; margin-top: 10px; font-weight: 700; font-size: 18px; }
+        
+        /* Footer Buttons */
+        .footer-actions { padding: 20px; display: flex; gap: 10px; background: white; border-top: 1px solid #eee; }
+        .btn-cancel { flex: 1; padding: 12px; background: #6c757d; border: none; border-radius: 8px; font-weight: 600; color: white; cursor: pointer; }
+        .btn-payment { flex: 1; padding: 12px; background: #2e9b3d; border: none; border-radius: 8px; font-weight: 600; color: white; cursor: pointer; }
+        .btn-cash { flex: 0.8; padding: 12px; background: #0b499e; border: none; border-radius: 8px; font-weight: 600; color: white; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <div class="header">
+            <span class="back-btn">&#10094;</span>
+            <h2>Transaksi Penjualan</h2>
+        </div>
+        
+        <div class="content">
+            <button class="scan-btn">
+                <span class="barcode-icon">&#128506;</span> Scan Produk
+            </button>
+
+            <div class="summary-list">
+                <div class="row-item">
+                    <div class="item-left">
+                        <span class="item-name-main">Es Kopi Susu</span>
+                        <span class="item-sub-price">Rp 20.000</span>
+                    </div>
+                    <span class="item-right">Rp 20.000</span>
+                </div>
+
+                <div class="row-item">
+                    <div class="item-left">
+                        <span class="item-name-main">Croissant</span>
+                        <span class="item-sub-price">Rp 15.000</span>
+                    </div>
+                    <span class="item-right">Rp 30.000</span>
+                </div>
+            </div>
+
+            <div class="totals">
+                <div class="total-row">
+                    <span>Subtotal</span>
+                    <span>Rp 50.000</span>
+                </div>
+                <div class="total-row discount">
+                    <span>Diskon</span>
+                    <span>- Rp 5.000</span>
+                </div>
+                <div class="grand-total">
+                    <span>Total Bayar</span>
+                    <span>Rp 45.000</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="footer-actions">
+            <button class="btn-cancel">Batalkan</button>
+            <button class="btn-payment">Pembayaren</button>
+            <button class="btn-cash">Tunai</button>
+        </div>
+    </div>
+</body>
+</html>

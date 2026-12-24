@@ -1,0 +1,94 @@
+﻿{
+   "CodeGenerationMode": 4,
+   "ContextClassName": "rapi_dbContext",
+   "ContextNamespace": null,
+   "FilterSchemas": false,
+   "IncludeConnectionString": false,
+   "IrregularWords": null,
+   "MinimumProductVersion": "2.6.1604",
+   "ModelNamespace": null,
+   "OutputContextPath": null,
+   "OutputPath": "Models",
+   "PluralRules": null,
+   "PreserveCasingWithRegex": true,
+   "ProjectRootNamespace": "Backend",
+   "Schemas": null,
+   "SelectedHandlebarsLanguage": 2,
+   "SelectedToBeGenerated": 0,
+   "SingularRules": null,
+   "T4TemplatePath": null,
+   "Tables": [
+      {
+         "Name": "detailnota_temp",
+         "ObjectType": 0
+      },
+      {
+         "Name": "nota_temp",
+         "ObjectType": 0
+      },
+      {
+         "Name": "rapi_brg",
+         "ObjectType": 0
+      },
+      {
+         "Name": "rapi_brg_detail",
+         "ObjectType": 0
+      },
+      {
+         "Name": "rapi_notag",
+         "ObjectType": 0
+      },
+      {
+         "Name": "rapi_notag_detail",
+         "ObjectType": 0
+      },
+      {
+         "Name": "rapi_notag_detail_pending",
+         "ObjectType": 0
+      },
+      {
+         "Name": "rapi_notag_pending",
+         "ObjectType": 0
+      },
+      {
+         "Name": "rapi_notar",
+         "ObjectType": 0
+      },
+      {
+         "Name": "rapi_notar_pending",
+         "ObjectType": 0
+      },
+      {
+         "Name": "rapi_operator",
+         "ObjectType": 0
+      }
+   ],
+   "UiHint": null,
+   "UncountableWords": null,
+   "UseAsyncStoredProcedureCalls": true,
+   "UseBoolPropertiesWithoutDefaultSql": false,
+   "UseDatabaseNames": true,
+   "UseDatabaseNamesForRoutines": true,
+   "UseDateOnlyTimeOnly": true,
+   "UseDbContextSplitting": false,
+   "UseDecimalDataAnnotationForSprocResult": true,
+   "UseFluentApiOnly": true,
+   "UseHandleBars": false,
+   "UseHierarchyId": false,
+   "UseInflector": false,
+   "UseInternalAccessModifiersForSprocsAndFunctions": false,
+   "UseLegacyPluralizer": false,
+   "UseManyToManyEntity": false,
+   "UseNoDefaultConstructor": false,
+   "UseNoNavigations": false,
+   "UseNoObjectFilter": false,
+   "UseNodaTime": false,
+   "UseNullableReferences": false,
+   "UsePrefixNavigationNaming": false,
+   "UseSchemaFolders": false,
+   "UseSchemaNamespaces": false,
+   "UseSpatial": false,
+   "UseT4": false,
+   "UseT4Split": false,
+   "UseTypedTvpParameters": true
+}

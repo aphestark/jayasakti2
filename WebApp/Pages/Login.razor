@@ -1,0 +1,137 @@
+﻿@page "/login"
+@layout LoginLayout
+@attribute [AllowAnonymous]
+@inject AuthService AuthService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+@inject StoreSettings Store
+@inject IJSRuntime JS
+
+<PageTitle>Login · @Store.StoreName</PageTitle>
+
+<div class="login-page">
+    <div class="login-card">
+        <div class="login-brand">
+            @* Inisial diambil dari nama toko, ikut berubah bila nama diganti. *@
+            <div class="login-logo">@Store.Initials</div>
+            <h1 class="login-title">@Store.StoreName</h1>
+            <p class="login-subtitle">@Store.Tagline</p>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_errorMessage))
+        {
+            <div class="login-alert" role="alert">@_errorMessage</div>
+        }
+
+        <EditForm Model="_model" OnValidSubmit="HandleLoginAsync">
+            <div class="login-field">
+                <label for="userId">User ID</label>
+                <input id="userId"
+                       class="login-input"
+                       @bind="_model.UserId"
+                       @bind:event="oninput"
+                       autocomplete="username"
+                       placeholder="Masukkan user id"
+                       disabled="@_isSubmitting" />
+            </div>
+
+            <div class="login-field">
+                <label for="password">Sandi</label>
+                <div class="login-password-wrap">
+                    <input id="password"
+                           class="login-input"
+                           type="@(_showPassword ? "text" : "password")"
+                           @bind="_model.Password"
+                           @bind:event="oninput"
+                           autocomplete="current-password"
+                           placeholder="Masukkan sandi"
+                           disabled="@_isSubmitting" />
+                    <button type="button"
+                            class="login-eye"
+                            tabindex="-1"
+                            aria-label="@(_showPassword ? "Sembunyikan sandi" : "Tampilkan sandi")"
+                            @onclick="() => _showPassword = !_showPassword">
+                        @(_showPassword ? "Sembunyikan" : "Lihat")
+                    </button>
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary login-submit" disabled="@_isSubmitting">
+                @(_isSubmitting ? "Memeriksa…" : "Masuk")
+            </button>
+        </EditForm>
+
+        <p class="login-footnote">
+            Gunakan akun operator yang terdaftar pada sistem.
+        </p>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    private readonly LoginRequest _model = new();
+    private string? _errorMessage;
+    private bool _isSubmitting;
+    private bool _showPassword;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Store.EnsureInitializedAsync();
+
+        // Bila sudah punya sesi valid, langsung ke dashboard.
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (state.User.Identity?.IsAuthenticated == true)
+            NavigateToTarget();
+    }
+
+    private async Task HandleLoginAsync()
+    {
+        _errorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(_model.UserId) || string.IsNullOrWhiteSpace(_model.Password))
+        {
+            _errorMessage = "User id dan sandi wajib diisi.";
+            return;
+        }
+
+        _isSubmitting = true;
+
+        try
+        {
+            // AuthService menyimpan token + data operator ke localStorage saat sukses.
+            var error = await AuthService.LoginAsync(_model.UserId.Trim(), _model.Password);
+
+            if (error != null)
+            {
+                _errorMessage = error;
+                return;
+            }
+
+            // Muat ulang sesi dari localStorage (sekali saja, tanpa round-trip
+            // /auth/me tambahan) lalu beri tahu Router bahwa user sudah login.
+            var session = await AuthService.ReadStoredSessionAsync();
+            if (session == null)
+            {
+                _errorMessage = "Sesi gagal dibuat. Coba login ulang.";
+                return;
+            }
+
+            var provider = (TokenAuthenticationStateProvider)AuthStateProvider;
+            await provider.MarkUserAsAuthenticatedAsync(session);
+
+            NavigateToTarget();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private void NavigateToTarget()
+    {
+        var target = string.IsNullOrWhiteSpace(ReturnUrl) ? "/" : ReturnUrl;
+        Navigation.NavigateTo(target, replace: true);
+    }
+}

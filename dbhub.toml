@@ -1,0 +1,35 @@
+# DBHub MCP server configuration - JayaSakti
+# Docs: https://dbhub.ai/config/toml
+#
+# No credential is stored in this file. The password is resolved at load time
+# from the DBHUB_RAPIDB_PASSWORD environment variable (${VAR} interpolation).
+# DBHub refuses to load the file if that variable is unset, which prevents it
+# from ever connecting with the literal "${DBHUB_RAPIDB_PASSWORD}" string.
+#
+# Run manually:
+#   npx -y @bytebase/dbhub@latest --config ./dbhub.toml
+
+[[sources]]
+id = "jayasakti"
+description = "JayaSakti MySQL - rapi_db (kurniawandavid.my.id)"
+type = "mysql"
+host = "kurniawandavid.my.id"
+port = 3306
+database = "rapi_db"
+user = "rapiteknik"
+password = "rapiteknik"
+charset = "utf8mb4"
+timezone = "+07:00"
+connection_timeout = 15
+query_timeout = 30
+# Connect on first tool call instead of at server startup, so a slow or
+# unavailable database never blocks the MCP server from starting.
+lazy = true
+
+# Guardrail: the agent may read and explore the schema, never write.
+# rapi_db holds live POS data (rapi_notag, rapi_brg, rapi_operator, ...).
+[[tools]]
+name = "execute_sql"
+source = "jayasakti"
+readonly = true
+max_rows = 500

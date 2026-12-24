@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "agent-onboarding": {
+      "commit": "d87cff0641b76e877e6461893b21b52ea0a33173",
+      "computedHash": "4c038c6a7e62679a86bc00ea2f9c2dbc9945375498d3736bd66a098613bc31d6",
+      "skillPath": "skills/agent-onboarding/SKILL.md",
+      "source": "syncfusion/agent-onboarding-skill",
+      "sourceType": "github"
+    },
+    "syncfusion-blazor-dropdowns": {
+      "commit": "0ce5057b7e66ca2646d044c272126cc992de1a5c",
+      "computedHash": "a9dc2cc00af261039b97df265338ba4b21ddf04fba477eb41c3a988c02fc8d78",
+      "skillPath": "skills/syncfusion-blazor-dropdowns/SKILL.md",
+      "source": "syncfusion/blazor-ui-components-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
