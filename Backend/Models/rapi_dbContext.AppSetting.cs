@@ -41,10 +41,19 @@ public partial class rapi_dbContext
         // Pemetaan tabel pendukung harga master barang ada di file terpisah:
         // rapi_dbContext.MasterBarangHarga.cs (rapi_brg_harga_qty, rapi_harga_level).
         OnModelCreatingMasterBarangHarga(modelBuilder);
+
+        // Pemetaan master supplier ada di file terpisah:
+        // rapi_dbContext.Supplier.cs (rapi_supplier).
+        OnModelCreatingSupplier(modelBuilder);
     }
 
     /// <summary>
     /// Implementasi ada di rapi_dbContext.MasterBarangHarga.cs.
     /// </summary>
     partial void OnModelCreatingMasterBarangHarga(ModelBuilder modelBuilder);
+
+    /// <summary>
+    /// Implementasi ada di rapi_dbContext.Supplier.cs.
+    /// </summary>
+    partial void OnModelCreatingSupplier(ModelBuilder modelBuilder);
 }

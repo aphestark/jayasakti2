@@ -28,6 +28,7 @@ builder.Services.AddDbContext<rapi_dbContext>(
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<IBarangService, BarangService>();
 builder.Services.AddScoped<IMasterBarangService, MasterBarangService>();
+builder.Services.AddScoped<ISupplierService, SupplierService>();
 builder.Services.AddScoped<IPenjualanService, PenjualanService>();
 builder.Services.AddScoped<IJualRetailService, JualRetailService>();
 builder.Services.AddScoped<IOperatorService, OperatorService>();
@@ -625,6 +626,100 @@ app.MapDelete("/api/master-barang/{kode}", async (
 })
 .WithName("DeleteMasterBarang");
 
+// ─── Supplier Endpoints (CRUD) ───
+// CRUD master supplier pada tabel rapi_supplier. Mutasi wajib Bearer token sesi.
+
+app.MapGet("/api/supplier", async (
+    string? search,
+    int page,
+    int pageSize,
+    ISupplierService service,
+    ILogger<Program> logger) =>
+{
+    if (page <= 0) page = 1;
+    if (pageSize <= 0) pageSize = 20;
+
+    logger.LogDebug("GET /api/supplier -> search={Search}, page={Page}, pageSize={PageSize}",
+        search, page, pageSize);
+
+    var result = await service.BrowseAsync(search, page, pageSize);
+    return Results.Ok(result);
+})
+.WithName("BrowseSupplier");
+
+app.MapGet("/api/supplier/{id}", async (
+    string id,
+    ISupplierService service) =>
+{
+    var result = await service.GetByIdAsync(id);
+    if (result == null)
+        return Results.NotFound(new { error = $"Supplier '{id}' tidak ditemukan" });
+
+    return Results.Ok(result);
+})
+.WithName("GetSupplierById");
+
+app.MapPost("/api/supplier", async (
+    SupplierRequest request,
+    HttpRequest httpRequest,
+    IAuthSessionStore sessions,
+    ISupplierService service,
+    ILogger<Program> logger) =>
+{
+    var operatorInfo = sessions.GetSession(ReadBearerToken(httpRequest));
+    if (operatorInfo == null)
+        return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    logger.LogDebug("POST /api/supplier -> id={IdSupplier}", request.IdSupplier);
+
+    var result = await service.CreateAsync(request);
+    // Kode bisa otomatis dibuat server; pakai kode hasil (bukan dari body)
+    // untuk header Location.
+    return MapSupplierSaveResult(result,
+        createdId: result.CreatedId ?? request.IdSupplier?.Trim() ?? string.Empty);
+})
+.WithName("CreateSupplier");
+
+app.MapPut("/api/supplier/{id}", async (
+    string id,
+    SupplierRequest request,
+    HttpRequest httpRequest,
+    IAuthSessionStore sessions,
+    ISupplierService service,
+    ILogger<Program> logger) =>
+{
+    var operatorInfo = sessions.GetSession(ReadBearerToken(httpRequest));
+    if (operatorInfo == null)
+        return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    logger.LogDebug("PUT /api/supplier/{IdSupplier}", id);
+
+    var result = await service.UpdateAsync(id, request);
+    return MapSupplierSaveResult(result);
+})
+.WithName("UpdateSupplier");
+
+app.MapDelete("/api/supplier/{id}", async (
+    string id,
+    HttpRequest httpRequest,
+    IAuthSessionStore sessions,
+    ISupplierService service,
+    ILogger<Program> logger) =>
+{
+    var operatorInfo = sessions.GetSession(ReadBearerToken(httpRequest));
+    if (operatorInfo == null)
+        return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    logger.LogDebug("DELETE /api/supplier/{IdSupplier}", id);
+
+    var result = await service.DeleteAsync(id);
+    return MapSupplierSaveResult(result);
+})
+.WithName("DeleteSupplier");
+
 app.Run();
 
 /// <summary>
@@ -642,6 +737,26 @@ static IResult MapSaveResult(MasterBarangSaveResult result, string? createdKode 
         MasterBarangSaveStatus.ValidationFailed => Results.BadRequest(new { error = result.Error }),
         MasterBarangSaveStatus.NotFound => Results.NotFound(new { error = result.Error }),
         MasterBarangSaveStatus.Conflict => Results.Conflict(new { error = result.Error }),
+        _ => Results.Json(new { error = string.IsNullOrEmpty(result.Error) ? "Gagal menyimpan data." : result.Error },
+            statusCode: StatusCodes.Status500InternalServerError)
+    };
+}
+
+/// <summary>
+/// Memetakan hasil simpan supplier ke respons HTTP
+/// (400 validasi / 404 tidak ada / 409 konflik / 500 gagal).
+/// </summary>
+static IResult MapSupplierSaveResult(SupplierSaveResult result, string? createdId = null)
+{
+    return result.Status switch
+    {
+        SupplierSaveStatus.Ok => createdId == null
+            ? Results.Ok(new { message = "Tersimpan" })
+            : Results.Created($"/api/supplier/{Uri.EscapeDataString(createdId)}", new { message = "Tersimpan" }),
+
+        SupplierSaveStatus.ValidationFailed => Results.BadRequest(new { error = result.Error }),
+        SupplierSaveStatus.NotFound => Results.NotFound(new { error = result.Error }),
+        SupplierSaveStatus.Conflict => Results.Conflict(new { error = result.Error }),
         _ => Results.Json(new { error = string.IsNullOrEmpty(result.Error) ? "Gagal menyimpan data." : result.Error },
             statusCode: StatusCodes.Status500InternalServerError)
     };

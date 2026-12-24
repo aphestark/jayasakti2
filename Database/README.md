@@ -141,3 +141,35 @@ Halaman WebApp: `/master-barang` (menu sidebar **Master Barang**), berisi tabel
 barang dengan ringkasan harga per satuan, pencarian, paging, serta modal
 tambah/ubah/hapus yang mendukung multi satuan, 3 level harga, dan tier harga
 sesuai qty.
+
+## 20261224_02_rapi_supplier.sql
+
+Membuat tabel master supplier `rapi_supplier` (`id_supplier` PK, `supplier`,
+`no_hp`, `alamat`, `kota`, `norek`, `bank`, `atasnama`, `tampil`). Tabel ini
+hanya ada di `rapi_db`, sehingga saat Backend terhubung ke `jayasakti2`
+endpoint supplier mengembalikan HTTP 500 (`Table 'jayasakti2.rapi_supplier'
+doesn't exist`) dan halaman `/supplier` gagal dimuat. DDL skrip ini disalin
+persis dari struktur di `rapi_db`. Skrip memakai `CREATE TABLE IF NOT EXISTS`
++ `INSERT IGNORE` (2 contoh supplier untuk sandbox), jadi aman dijalankan
+berulang dan tidak menyentuh tabel yang sudah ada.
+
+```powershell
+mysql -h kurniawandavid.my.id -u rapiteknik -p rapi_db < Database\20261224_02_rapi_supplier.sql
+mysql -h kurniawandavid.my.id -u jayasakti2 -p jayasakti2 < Database\20261224_02_rapi_supplier.sql
+```
+
+## API & halaman WebApp Supplier
+
+| Method | Path | Keterangan |
+| --- | --- | --- |
+| `GET` | `/api/supplier?page=&pageSize=&search=` | Daftar supplier (paging + cari kode/nama/kota/no HP). |
+| `GET` | `/api/supplier/{id}` | Detail 1 supplier. |
+| `POST` | `/api/supplier` | Tambah supplier (wajib Bearer token; kode kosong = otomatis, mis. `S00003`). |
+| `PUT` | `/api/supplier/{id}` | Ubah supplier (wajib Bearer token; kode di URL = kode di body). |
+| `DELETE` | `/api/supplier/{id}` | Hapus supplier (wajib Bearer token). |
+
+Halaman WebApp: `/supplier` (menu sidebar **Supplier**), berisi tabel supplier
+dengan pencarian, paging, serta modal tambah/ubah/hapus. Pada form Tambah,
+kode supplier dibuat otomatis oleh server (`S` + nomor urut 5 digit) dan
+tidak perlu diketik. Kode supplier dipakai di URL API sehingga tidak boleh
+mengandung spasi atau garis miring.
