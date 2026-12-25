@@ -1,20 +1,18 @@
-﻿using JayaSakti.Contracts;
+using JayaSakti.Contracts;
 using System.Net.Http.Json;
-using System.Net.Http.Headers;
 using System.Text.Json;
 
 namespace WebApp.Services;
 
 /// <summary>
-/// Memanggil endpoint autentikasi operator di Backend dan menyimpan sesi
-/// (token + data operator) di localStorage.
+/// Memanggil endpoint autentikasi operator; cookie sesi HttpOnly tetap dikelola browser.
+/// Hanya data profil nonrahasia yang disimpan di localStorage.
 ///
 /// Backend menerbitkan token opaque; WebApp tidak pernah menyimpan password
 /// dan tidak memverifikasi hash MD5 sendiri â€” validasi hanya di server.
 /// </summary>
 public class AuthService
 {
-    public const string TokenKey = "auth.token";
     public const string UserKey = "auth.user";
     public const string ProfileKey = "auth.profile";
     public const string ExpiresKey = "auth.expires";
@@ -29,121 +27,115 @@ public class AuthService
     }
 
     /// <summary>
-    /// Login ke Backend. Mengembalikan pesan error (null bila berhasil).
+    /// Login ke Backend. Hasil berisi status sukses/error beserta info
+    /// perlindungan login (captcha dan pinalti) dari server.
     /// </summary>
-    public async Task<string?> LoginAsync(string userId, string password)
+    public async Task<LoginAttemptResult> LoginAsync(
+        string userId,
+        string password,
+        string? captchaId = null,
+        string? captchaAnswer = null)
     {
         try
         {
             var response = await _http.PostAsJsonAsync(
                 "/api/operator/auth/login",
-                new LoginRequest { UserId = userId, Password = password });
+                new LoginRequest
+                {
+                    UserId = userId,
+                    Password = password,
+                    CaptchaId = captchaId,
+                    CaptchaAnswer = captchaAnswer
+                });
 
             if (!response.IsSuccessStatusCode)
             {
-                // 401 dari Backend berisi { error = "..." }.
+                // 400/401/429 dari Backend berisi error + status captcha/pinalti.
                 var errorBody = await TryReadErrorAsync(response);
-                return errorBody ?? "User id atau sandi salah";
+                return new LoginAttemptResult
+                {
+                    Error = string.IsNullOrWhiteSpace(errorBody?.Error)
+                        ? "User id atau sandi salah"
+                        : errorBody!.Error,
+                    RequiresCaptcha = errorBody?.RequiresCaptcha ?? false,
+                    Captcha = errorBody?.Captcha,
+                    RetryAfterSeconds = errorBody?.RetryAfterSeconds ?? 0,
+                    LockedUntil = errorBody?.LockedUntil
+                };
             }
 
             var result = await response.Content.ReadFromJsonAsync<OperatorLoginResponse>();
-            if (result?.Success != true || string.IsNullOrWhiteSpace(result.Token) || result.Data == null)
-                return "Respons login tidak dikenali";
+            if (result?.Success != true || result.Data == null)
+                return new LoginAttemptResult { Error = "Respons login tidak dikenali" };
 
             var expiresAt = result.ExpiresAt ?? DateTimeOffset.UtcNow.AddHours(8);
 
-            await _storage.SetAsync(TokenKey, result.Token);
             await _storage.SetAsync(UserKey, result.Data.UserId);
             await _storage.SetAsync(ProfileKey, JsonSerializer.Serialize(result.Data));
             await _storage.SetAsync(ExpiresKey, expiresAt.ToString("O"));
 
-            return null;
+            return new LoginAttemptResult { Success = true };
         }
         catch (HttpRequestException)
         {
-            return "Tidak dapat terhubung ke server. Pastikan Backend berjalan.";
+            return new LoginAttemptResult
+            {
+                Error = "Tidak dapat terhubung ke server. Pastikan Backend berjalan."
+            };
         }
         catch (TaskCanceledException)
         {
-            return "Koneksi ke server timeout. Coba lagi.";
+            return new LoginAttemptResult { Error = "Koneksi ke server timeout. Coba lagi." };
         }
         catch (Exception ex)
         {
-            return $"Terjadi kesalahan: {ex.Message}";
+            return new LoginAttemptResult { Error = $"Terjadi kesalahan: {ex.Message}" };
         }
     }
 
     /// <summary>
-    /// Membaca sesi yang sudah tersimpan di localStorage TANPA memanggil server.
-    /// Dipakai tepat setelah login berhasil.
+    /// Mengambil status perlindungan login (wajib captcha / pinalti) untuk user id.
+    /// Null bila server tidak bisa dihubungi.
     /// </summary>
-    public async Task<OperatorInfo?> ReadStoredSessionAsync()
+    public async Task<LoginProtectionStatus?> GetLoginStatusAsync(string userId)
     {
-        var token = await _storage.GetAsync(TokenKey);
-        if (string.IsNullOrWhiteSpace(token))
-            return null;
-
-        var profileJson = await _storage.GetAsync(ProfileKey);
-        if (string.IsNullOrWhiteSpace(profileJson))
-        {
-            // Data lama/parsial: ambil ulang dari server.
-            return await RestoreSessionAsync();
-        }
-
         try
         {
-            return JsonSerializer.Deserialize<OperatorInfo>(profileJson,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var response = await _http.GetAsync(
+                $"/api/operator/auth/login-status?userId={Uri.EscapeDataString(userId)}");
+
+            if (!response.IsSuccessStatusCode)
+                return null;
+
+            return await response.Content.ReadFromJsonAsync<LoginProtectionStatus>();
         }
         catch
         {
-            return await RestoreSessionAsync();
+            return null;
         }
     }
 
     /// <summary>
-    /// Membaca sesi tersimpan dan memvalidasinya ke Backend (/auth/me).
-    /// Sesi yang tidak valid dibersihkan.
+    /// Memvalidasi sesi cookie setelah login atau saat aplikasi dimulai.
     /// </summary>
+    public Task<OperatorInfo?> ReadStoredSessionAsync() => RestoreSessionAsync();
+
+    /// <summary>Memvalidasi cookie sesi ke Backend.</summary>
     public async Task<OperatorInfo?> RestoreSessionAsync()
     {
-        var token = await _storage.GetAsync(TokenKey);
-        if (string.IsNullOrWhiteSpace(token))
-            return null;
-
-        var expiresRaw = await _storage.GetAsync(ExpiresKey);
-        if (!DateTimeOffset.TryParse(expiresRaw, null,
-                System.Globalization.DateTimeStyles.RoundtripKind, out var expiresAt)
-            || expiresAt <= DateTimeOffset.UtcNow)
-        {
-            await ClearAsync();
-            return null;
-        }
-
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/operator/auth/me");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-            var response = await _http.SendAsync(request);
+            var response = await _http.GetAsync("/api/operator/auth/me");
             if (!response.IsSuccessStatusCode)
             {
                 await ClearAsync();
                 return null;
             }
 
-            var info = await response.Content.ReadFromJsonAsync<OperatorInfo>();
-            if (info == null)
-            {
-                await ClearAsync();
-                return null;
-            }
-
-            return info;
+            return await response.Content.ReadFromJsonAsync<OperatorInfo>();
         }
         catch
         {
-            // Backend tidak terjangkau: jangan hapus sesi, biarkan user memutuskan.
             return null;
         }
     }
@@ -151,20 +143,13 @@ public class AuthService
     /// <summary>Logout: hapus token di server (best-effort) dan di browser.</summary>
     public async Task LogoutAsync()
     {
-        var token = await _storage.GetAsync(TokenKey);
-
-        if (!string.IsNullOrWhiteSpace(token))
+        try
         {
-            try
-            {
-                using var request = new HttpRequestMessage(HttpMethod.Post, "/api/operator/auth/logout");
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                await _http.SendAsync(request);
-            }
-            catch
-            {
-                // best-effort: sesi di server akan kedaluwarsa sendiri
-            }
+            await _http.PostAsync("/api/operator/auth/logout", content: null);
+        }
+        catch
+        {
+            // best-effort: sesi di server akan kedaluwarsa sendiri
         }
 
         await ClearAsync();
@@ -173,27 +158,33 @@ public class AuthService
     /// <summary>Menghapus semua data sesi di browser.</summary>
     public async Task ClearAsync()
     {
-        await _storage.RemoveAsync(TokenKey);
         await _storage.RemoveAsync(UserKey);
         await _storage.RemoveAsync(ProfileKey);
         await _storage.RemoveAsync(ExpiresKey);
     }
 
-    private static async Task<string?> TryReadErrorAsync(HttpResponseMessage response)
+    private static async Task<LoginErrorResponse?> TryReadErrorAsync(HttpResponseMessage response)
     {
         try
         {
-            var body = await response.Content.ReadFromJsonAsync<ErrorResponse>();
-            return string.IsNullOrWhiteSpace(body?.Error) ? null : body!.Error;
+            return await response.Content.ReadFromJsonAsync<LoginErrorResponse>();
         }
         catch
         {
             return null;
         }
     }
+}
 
-    private class ErrorResponse
-    {
-        public string? Error { get; set; }
-    }
+/// <summary>
+/// Hasil percobaan login beserta status perlindungan dari server.
+/// </summary>
+public class LoginAttemptResult
+{
+    public bool Success { get; init; }
+    public string? Error { get; init; }
+    public bool RequiresCaptcha { get; init; }
+    public CaptchaChallenge? Captcha { get; init; }
+    public int RetryAfterSeconds { get; init; }
+    public DateTimeOffset? LockedUntil { get; init; }
 }

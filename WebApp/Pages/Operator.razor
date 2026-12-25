@@ -1,0 +1,189 @@
+@page "/operator"
+@attribute [Authorize]
+@using WebApp.Pages
+@inject OperatorService Api
+@inject StoreSettings Store
+
+<PageTitle>Operator · @Store.StoreName</PageTitle>
+
+<div class="mb-page">
+    <header class="page-header">
+        <div>
+            <h1 class="page-title">Operator</h1>
+            <p class="page-subtitle">Data operator &amp; hak akses · 100 = Admin, 50 = Kasir</p>
+        </div>
+        <button type="button" class="btn btn-primary" @onclick="OpenCreate">+ Tambah Operator</button>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_notice))
+    {
+        <div class="settings-alert @(_noticeIsError ? "is-error" : "is-success")" role="status">
+            @_notice
+        </div>
+    }
+
+    <div class="card mb-card">
+        <div class="mb-toolbar">
+            <div class="mb-search">
+                <input class="login-input mb-search-input"
+                       placeholder="Cari user id…"
+                       value="@_search"
+                       @oninput="OnSearchInput"
+                       @onkeydown="OnSearchKeyDownAsync" />
+                <button type="button" class="btn btn-secondary" @onclick="SearchAsync">Cari</button>
+                <button type="button" class="btn btn-outline" @onclick="ResetSearchAsync">Reset</button>
+            </div>
+            <label class="mb-page-size">
+                Baris:
+                <select @bind="_pageSize" @bind:after="ChangePageSizeAsync">
+                    <option value="10">10</option>
+                    <option value="20">20</option>
+                    <option value="50">50</option>
+                </select>
+            </label>
+        </div>
+
+        @if (_loading)
+        {
+            <p class="mb-empty">Memuat data operator…</p>
+        }
+        else if (_error != null)
+        {
+            <p class="mb-empty is-error">@_error</p>
+        }
+        else if (_items.Count == 0)
+        {
+            <p class="mb-empty">
+                @if (string.IsNullOrWhiteSpace(_search))
+                {
+                    @:Belum ada operator. Klik "Tambah Operator" untuk menambah.
+                }
+                else
+                {
+                    @:Tidak ada operator yang cocok dengan pencarian.
+                }
+            </p>
+        }
+        else if (_pageResult != null)
+        {
+            <div class="sp-table-wrap">
+                <table class="sp-table">
+                    <thead>
+                        <tr>
+                            <th>User ID</th>
+                            <th>Hak</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in _items)
+                        {
+                            <tr>
+                                <td class="sp-name">@item.UserId</td>
+                                <td>
+                                    @if (item.Hak == 100)
+                                    {
+                                        <span class="mb-chip-dasar">@item.HakLabel</span>
+                                    }
+                                    else if (item.Hak == 50)
+                                    {
+                                        <span class="mb-chip-qty">@item.HakLabel</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="sp-chip-hidden">@item.HakLabel</span>
+                                    }
+                                </td>
+                                <td>
+                                    <div class="sp-actions">
+                                        <button type="button" class="mb-btn" @onclick="() => OpenEdit(item)">Ubah</button>
+                                        <button type="button" class="mb-btn mb-btn-danger" @onclick="() => AskDelete(item)">Hapus</button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="mb-pager">
+                <button type="button" class="mb-btn"
+                        disabled="@(!_pageResult.HasPrevious)"
+                        @onclick="() => GoToPageAsync(_pageResult.Page - 1)">‹ Sebelumnya</button>
+                <span class="mb-page-info">Halaman @_pageResult.Page dari @_pageResult.TotalPages (@_pageResult.TotalCount operator)</span>
+                <button type="button" class="mb-btn"
+                        disabled="@(!_pageResult.HasNext)"
+                        @onclick="() => GoToPageAsync(_pageResult.Page + 1)">Berikutnya ›</button>
+            </div>
+        }
+    </div>
+</div>
+
+@if (_editor != null)
+{
+    <div class="mb-modal-backdrop" @onclick="CloseEditor">
+        <div class="mb-modal" @onclick:stopPropagation="true">
+            <header class="mb-modal-head">
+                <h2>@(_editor.IsEdit ? $"Ubah Operator — {_editor.UserId}" : "Tambah Operator")</h2>
+                <button type="button" class="mb-btn mb-btn-close" @onclick="CloseEditor">✕</button>
+            </header>
+
+            @if (!string.IsNullOrEmpty(_editorError))
+            {
+                <div class="settings-alert is-error" role="status">@_editorError</div>
+            }
+
+            <div class="mb-form">
+                <div class="mb-form-grid">
+                    <label>
+                        User ID *
+                        <input class="login-input" @bind="_editor.UserId" disabled="@_editor.IsEdit"
+                               maxlength="20" placeholder="mis. kasir1" />
+                    </label>
+                    <label>
+                        Hak *
+                        <select class="login-input" @bind="_editor.Hak">
+                            <option value="100">100 — Admin</option>
+                            <option value="50">50 — Kasir</option>
+                        </select>
+                    </label>
+                    <label>
+                        @(_editor.IsEdit ? "Sandi Baru" : "Sandi *")
+                        <input type="password" class="login-input" @bind="_editor.Sandi"
+                               maxlength="50" autocomplete="new-password"
+                               placeholder="@(_editor.IsEdit ? "Kosongkan jika tidak diubah" : "")" />
+                    </label>
+                </div>
+            </div>
+
+            <footer class="mb-modal-foot">
+                <button type="button" class="btn btn-outline" @onclick="CloseEditor">Batal</button>
+                <button type="button" class="btn btn-primary" disabled="@_saving" @onclick="SaveEditorAsync">
+                    @(_saving ? "Menyimpan…" : "Simpan")
+                </button>
+            </footer>
+        </div>
+    </div>
+}
+
+@if (_deleteTarget != null)
+{
+    <div class="mb-modal-backdrop" @onclick="CancelDelete">
+        <div class="mb-modal mb-modal-sm" @onclick:stopPropagation="true">
+            <h2>Hapus Operator</h2>
+            <p>
+                Yakin hapus operator <strong>@_deleteTarget.UserId</strong>?
+            </p>
+            @if (!string.IsNullOrEmpty(_deleteError))
+            {
+                <div class="settings-alert is-error" role="status">@_deleteError</div>
+            }
+            <footer class="mb-modal-foot">
+                <button type="button" class="btn btn-outline" @onclick="CancelDelete">Batal</button>
+                <button type="button" class="mb-btn mb-btn-danger-solid" disabled="@_deleting" @onclick="ConfirmDeleteAsync">
+                    @(_deleting ? "Menghapus…" : "Ya, Hapus")
+                </button>
+            </footer>
+        </div>
+    </div>
+}

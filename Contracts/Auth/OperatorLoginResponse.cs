@@ -1,15 +1,14 @@
 namespace JayaSakti.Contracts;
 
 /// <summary>
-/// Response login untuk WebApp, termasuk token sesi.
-/// Token dikirim balik sebagai header "Authorization: Bearer &lt;token&gt;".
+/// Response login untuk WebApp. Token sesi dikirim melalui cookie HttpOnly.
 /// </summary>
 public class OperatorLoginResponse
 {
     public bool Success { get; set; }
     public string Message { get; set; } = string.Empty;
 
-    /// <summary>Token sesi opaque. Simpan di sisi client, kirim sebagai Bearer token.</summary>
+    /// <summary>Selalu kosong; token sesi disimpan Backend dalam cookie HttpOnly.</summary>
     public string? Token { get; set; }
 
     /// <summary>Waktu kedaluwarsa token (UTC).</summary>

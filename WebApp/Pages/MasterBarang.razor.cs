@@ -478,8 +478,6 @@ public partial class MasterBarang : IDisposable
                         {
                             MinQty = q.MinQty,
                             Harga = q.Harga,
-                            Harga2 = q.Harga2,
-                            Harga3 = q.Harga3,
                             Keterangan = q.Keterangan?.Trim() ?? string.Empty
                         });
                     }
@@ -496,7 +494,7 @@ public partial class MasterBarang : IDisposable
             KodeBrg = editor.KodeBrg!.Trim(),
             NamaBrg = editor.NamaBrg!.Trim(),
             Ukuran = editor.Ukuran?.Trim() ?? string.Empty,
-            Supplier = editor.Supplier?.Trim() ?? string.Empty,
+            Supplier = editor.IsEdit ? editor.Supplier?.Trim() ?? string.Empty : string.Empty,
             Merk = editor.Merk?.Trim() ?? string.Empty,
             Kelompok = editor.Kelompok?.Trim() ?? string.Empty,
             Stok = editor.Stok,
@@ -555,8 +553,6 @@ public partial class MasterBarang : IDisposable
                 {
                     MinQty = q.MinQty,
                     Harga = q.Harga,
-                    Harga2 = q.Harga2,
-                    Harga3 = q.Harga3,
                     Keterangan = q.Keterangan
                 });
             }
@@ -647,8 +643,6 @@ public partial class MasterBarang : IDisposable
     {
         public double MinQty { get; set; } = 1;
         public decimal? Harga { get; set; }
-        public decimal? Harga2 { get; set; }
-        public decimal? Harga3 { get; set; }
         public string? Keterangan { get; set; } = string.Empty;
     }
 }

@@ -1,6 +1,7 @@
 @page "/katalog"
 @layout KatalogLayout
 @using System.Text.Json
+@using MobileApps.Services
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
 
@@ -183,6 +184,13 @@
         await Task.WhenAll(LoadDataAsync(), LoadCartCountAsync());
     }
 
+    private static HttpClient CreateBackendHttpClient(TimeSpan timeout)
+    {
+        var http = new HttpClient { Timeout = timeout };
+        http.DefaultRequestHeaders.Add("X-App-Key", AppKeyProvider.AppKey);
+        return http;
+    }
+
     private async Task<string> GetServerIpAsync()
     {
         try
@@ -202,7 +210,7 @@
         try
         {
             var baseUrl = BackendUrl.Resolve(await GetServerIpAsync());
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            using var http = CreateBackendHttpClient(TimeSpan.FromSeconds(30));
 
             var categoriesJson = await http.GetStringAsync($"{baseUrl}/api/barang/kategori");
             var categories = JsonSerializer.Deserialize<List<CategoryDto>>(categoriesJson, JsonOptions);
@@ -268,7 +276,7 @@
         try
         {
             var baseUrl = BackendUrl.Resolve(await GetServerIpAsync());
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            using var http = CreateBackendHttpClient(TimeSpan.FromSeconds(10));
             var json = await http.GetStringAsync($"{baseUrl}/api/barang/search?keyword={keyword}&maxResults=100");
             var results = JsonSerializer.Deserialize<List<BarangDto>>(json, JsonOptions);
             products = results?.Select(MapToProduct).Where(p => p is not null).Select(p => p!).ToList() ?? [];

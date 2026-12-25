@@ -15,8 +15,4 @@ public partial class rapi_operator
     public int? hak { get; set; }
 
     public string sandi { get; set; }
-
-    public sbyte? area_tran { get; set; }
-
-    public string sandi_laporan { get; set; }
 }

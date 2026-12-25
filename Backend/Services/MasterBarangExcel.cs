@@ -20,7 +20,7 @@ public static class MasterBarangExcel
     {
         Kode, Nama, Ukuran, Merk, Supplier, Kelompok, TglAwal, StokAwal, Stok,
         Dijual, Catatan, Satuan, IsiSatuan, SatuanDasar, Hpp, Harga,
-        Harga2, Harga3, PakaiQty, MinQty, HargaQty, HargaQty2, HargaQty3, KeteranganQty
+        Harga2, Harga3, PakaiQty, MinQty, HargaQty, KeteranganQty
     }
 
     private sealed record ColumnDef(Column Column, string Header, double Width, string Hint);
@@ -47,9 +47,7 @@ public static class MasterBarangExcel
         new(Column.Harga3, "Harga 3", 14, "Opsional. Harga jual level 3 (distributor/borongan)."),
         new(Column.PakaiQty, "Pakai Harga Qty (1/0)", 12, "1 = pakai harga sesuai qty (baris Min Qty di bawah)."),
         new(Column.MinQty, "Min Qty", 10, "Isi bila satuan punya harga qty. Harus lebih dari 0."),
-        new(Column.HargaQty, "Harga Qty", 14, "Harga level 1 yang berlaku mulai Min Qty."),
-        new(Column.HargaQty2, "Harga Qty 2", 14, "Opsional. Harga level 2 untuk Min Qty di atas."),
-        new(Column.HargaQty3, "Harga Qty 3", 14, "Opsional. Harga level 3 untuk Min Qty di atas."),
+        new(Column.HargaQty, "Harga Qty", 14, "Satu-satunya harga yang berlaku mulai Min Qty."),
         new(Column.KeteranganQty, "Keterangan Qty", 24, "Opsional. Maks 255 karakter.")
     ];
 
@@ -142,8 +140,6 @@ public static class MasterBarangExcel
                     SetText(ws, row, Column.Satuan, d.Satuan);
                     SetNumber(ws, row, Column.MinQty, q.MinQty);
                     SetDecimal(ws, row, Column.HargaQty, q.Harga);
-                    SetDecimal(ws, row, Column.HargaQty2, q.Harga2);
-                    SetDecimal(ws, row, Column.HargaQty3, q.Harga3);
                     SetText(ws, row, Column.KeteranganQty, q.Keterangan);
                     row++;
                 }
@@ -216,10 +212,10 @@ public static class MasterBarangExcel
             "3. Isi kolom header (Kode Barang s.d. Catatan) di baris pertama tiap barang. Baris berikutnya untuk barang yang sama cukup isi Kode Barang + kolom satuan/qty.",
             "4. Barang beda satuan (mis. PCS dan DUS): buat baris tambahan dengan Kode Barang sama, lalu isi Satuan, Isi Satuan, dan Harga Jual yang berbeda per satuan. Tandai 1 satuan dengan Satuan Dasar = 1.",
             "5. Harga sesuai qty: buat baris tambahan dengan Kode Barang + Satuan sama, lalu isi Min Qty, Harga Qty, dan Keterangan Qty. Isi Pakai Harga Qty = 1. Kolom Isi Satuan dan Harga Jual tidak perlu diulang.",
-            "6. Harga 2 dan Harga 3 (juga Harga Qty 2 / Harga Qty 3) opsional: isi bila barang punya beberapa level harga. Kosongkan bila tidak dipakai.",
+            "6. Harga 2 dan Harga 3 opsional: isi bila barang punya beberapa level harga untuk satuan. Harga qty hanya 1 harga (Harga Qty).",
             "7. Kolom wajib: Kode Barang, Nama Barang (baris pertama tiap barang), Satuan, Isi Satuan, Harga Jual.",
             "8. Kolom Dijual, Satuan Dasar, dan Pakai Harga Qty: isi 1 = ya, 0 = tidak. Kosong dianggap 0 (kecuali Dijual dianggap 1).",
-            "9. Kode Barang yang sudah ada akan DIPERBARUI: semua satuan dan daftar harga qty diganti sesuai isi template. Kode Barang baru akan DITAMBAH.",
+            "9. Upload bersifat UPSERT: Kode Barang yang sudah ada DIPERBARUI (update) lebih dulu - semua satuan dan daftar harga qty diganti sesuai isi template. Kode Barang yang belum ada DITAMBAH (insert).",
             "10. Foto barang tidak diubah saat import.",
             "11. File harus berformat .xlsx dan maksimal 5 MB."
         };
@@ -249,7 +245,7 @@ public static class MasterBarangExcel
             "Tanggal Awal", "Stok Awal", "Stok", "Dijual (1/0)", "Catatan",
             "Satuan", "Isi Satuan", "Satuan Dasar (1/0)", "HPP", "Harga Jual",
             "Harga 2", "Harga 3", "Pakai Harga Qty (1/0)", "Min Qty", "Harga Qty",
-            "Harga Qty 2", "Harga Qty 3", "Keterangan Qty"
+            "Keterangan Qty"
         };
         for (var i = 0; i < exampleHeaders.Length; i++)
         {
@@ -263,13 +259,13 @@ public static class MasterBarangExcel
         {
             ["CONTOH1", "Baut Mur Contoh", "10 MM", "CONTOH", "SUP001", "BAUT",
                 "2026-01-01", "0", "100", "1", "Contoh multi satuan + harga qty",
-                "PCS", "1", "1", "1200", "1500", "1400", "1300", "1", "1", "1500", "1400", "1300", "Harga normal"],
+                "PCS", "1", "1", "1200", "1500", "1400", "1300", "1", "1", "1500", "Harga normal"],
             ["CONTOH1", "", "", "", "", "", "", "", "", "", "",
-                "PCS", "", "", "", "", "", "", "", "10", "1450", "1350", "1250", "Mulai 10 PCS"],
+                "PCS", "", "", "", "", "", "", "", "10", "1450", "Mulai 10 PCS"],
             ["CONTOH1", "", "", "", "", "", "", "", "", "", "",
-                "PCS", "", "", "", "", "", "", "", "50", "1400", "1300", "1200", "Mulai 50 PCS"],
+                "PCS", "", "", "", "", "", "", "", "50", "1400", "Mulai 50 PCS"],
             ["CONTOH1", "", "", "", "", "", "", "", "", "", "",
-                "DUS", "24", "0", "28800", "36000", "35000", "34000", "0", "", "", "", "", ""]
+                "DUS", "24", "0", "28800", "36000", "35000", "34000", "0", "", ""]
         };
 
         for (var r = 0; r < exampleRows.Length; r++)
@@ -325,7 +321,7 @@ public static class MasterBarangExcel
     {
         public string? Nama, Ukuran, Merk, Supplier, Kelompok, Catatan, Satuan, KeteranganQty;
         public double? IsiSatuan, Stok, StokAwal, MinQty;
-        public decimal? Harga, Harga2, Harga3, HargaQty, HargaQty2, HargaQty3, Hpp;
+        public decimal? Harga, Harga2, Harga3, HargaQty, Hpp;
         public DateOnly? TglAwal;
         public sbyte? Dijual, SatuanDasar, PakaiQty;
     }
@@ -529,8 +525,6 @@ public static class MasterBarangExcel
             Harga2 = ParseOptionalDecimal(cell(Column.Harga2), "Harga 2"),
             Harga3 = ParseOptionalDecimal(cell(Column.Harga3), "Harga 3"),
             HargaQty = ParseOptionalDecimal(cell(Column.HargaQty), "Harga Qty"),
-            HargaQty2 = ParseOptionalDecimal(cell(Column.HargaQty2), "Harga Qty 2"),
-            HargaQty3 = ParseOptionalDecimal(cell(Column.HargaQty3), "Harga Qty 3"),
             Hpp = ParseOptionalDecimal(cell(Column.Hpp), "HPP"),
             Dijual = ParseOptionalFlag(cell(Column.Dijual), "Dijual"),
             SatuanDasar = ParseOptionalFlag(cell(Column.SatuanDasar), "Satuan Dasar"),
@@ -574,7 +568,6 @@ public static class MasterBarangExcel
             values.Harga2 != null || values.Harga3 != null || values.Hpp != null ||
             values.SatuanDasar != null || values.PakaiQty != null ||
             values.MinQty != null || values.HargaQty != null ||
-            values.HargaQty2 != null || values.HargaQty3 != null ||
             !string.IsNullOrWhiteSpace(values.KeteranganQty);
 
         if (string.IsNullOrWhiteSpace(values.Satuan))
@@ -625,7 +618,6 @@ public static class MasterBarangExcel
 
         var hasQtyData =
             values.MinQty != null || values.HargaQty != null ||
-            values.HargaQty2 != null || values.HargaQty3 != null ||
             !string.IsNullOrWhiteSpace(values.KeteranganQty);
 
         if (!hasQtyData)
@@ -646,8 +638,6 @@ public static class MasterBarangExcel
         {
             MinQty = values.MinQty.Value,
             Harga = values.HargaQty,
-            Harga2 = values.HargaQty2,
-            Harga3 = values.HargaQty3,
             Keterangan = values.KeteranganQty ?? string.Empty
         });
         db.QtyUsed = true;

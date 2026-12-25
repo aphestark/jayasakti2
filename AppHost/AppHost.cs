@@ -5,7 +5,10 @@ var builder = DistributedApplication.CreateBuilder(args);
 // (localhost:5134) dan launchSettings Backend.
 // Database tetap database MySQL eksternal dari appsettings.json Backend,
 // jadi tidak ada resource database lokal di sini.
+var appKey = builder.Configuration["AppSecurity:AppKey"]
+    ?? throw new InvalidOperationException("AppSecurity:AppKey must be configured for AppHost.");
 var backend = builder.AddDotnetProject("backend", "../Backend/Backend.csproj")
+    .WithEnvironment("AppSecurity__AppKey", appKey)
     .WithHttpEndpoint(port: 5134, name: "http");
 
 // ── MobileApps: MAUI Blazor ────────────────────────────────────────────────

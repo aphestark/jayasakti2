@@ -19,14 +19,8 @@ public partial class rapi_brg_harga_qty
     /// <summary>Harga berlaku mulai qty ini (inklusif).</summary>
     public double min_qty { get; set; }
 
-    /// <summary>Harga jual level 1 (umum/retail).</summary>
+    /// <summary>Satu-satunya harga jual untuk qty ini.</summary>
     public decimal? harga1 { get; set; }
-
-    /// <summary>Harga jual level 2 (grosir).</summary>
-    public decimal? harga2 { get; set; }
-
-    /// <summary>Harga jual level 3 (distributor/borongan).</summary>
-    public decimal? harga3 { get; set; }
 
     public string keterangan { get; set; }
 

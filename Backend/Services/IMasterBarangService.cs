@@ -43,8 +43,9 @@ public interface IMasterBarangService
     Task<MasterBarangSaveResult> DeleteAsync(string kode);
 
     /// <summary>
-    /// Import barang dari file Excel template: kode baru ditambah, kode yang
-    /// sudah ada diperbarui. Baris tidak valid dicatat di Errors dan dilewati.
+    /// Import barang dari file Excel template dengan metode upsert: kode yang
+    /// sudah ada diperbarui lebih dulu, kode baru ditambah bila belum ada.
+    /// Baris tidak valid dicatat di Errors dan dilewati.
     /// </summary>
     Task<MasterBarangImportResult> ImportAsync(Stream xlsxStream);
 

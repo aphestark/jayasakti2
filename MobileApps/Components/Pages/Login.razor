@@ -1,6 +1,7 @@
 @page "/"
 @layout LoginLayout
 @using System.Text.Json
+@using MobileApps.Services
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject IBluetoothPrinterService PrinterService
@@ -310,6 +311,14 @@
 
     private string GetApiUrl() => BackendUrl.Resolve(_serverIp);
 
+    private static HttpClient CreateBackendHttpClient(TimeSpan timeout)
+    {
+        var appKey = AppKeyProvider.AppKey;
+        var http = new HttpClient { Timeout = timeout };
+        http.DefaultRequestHeaders.Add("X-App-Key", appKey);
+        return http;
+    }
+
     private async Task HandleLogin()
     {
         _errorMessage = string.Empty;
@@ -332,7 +341,7 @@
             });
             var content = new StringContent(payload, Encoding.UTF8, "application/json");
 
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            using var http = CreateBackendHttpClient(TimeSpan.FromSeconds(10));
             var response = await http.PostAsync($"{GetApiUrl()}/api/operator/login", content);
 
             if (response.IsSuccessStatusCode)

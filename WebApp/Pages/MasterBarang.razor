@@ -142,9 +142,9 @@
                                             }
                                         </div>
                                         <div class="mb-price-levels">
-                                            <span class="mb-price"><span class="mb-level-label">H1</span> @FormatRupiah(d.Harga)</span>
-                                            <span class="mb-price"><span class="mb-level-label">H2</span> @FormatRupiah(d.Harga2)</span>
-                                            <span class="mb-price"><span class="mb-level-label">H3</span> @FormatRupiah(d.Harga3)</span>
+                                            <span class="mb-price"><span class="mb-level-label">H.Normal</span> @FormatRupiah(d.Harga)</span>
+                                            <span class="mb-price"><span class="mb-level-label">H.Installatir</span> @FormatRupiah(d.Harga2)</span>
+                                            <span class="mb-price"><span class="mb-level-label">H.Grosir</span> @FormatRupiah(d.Harga3)</span>
                                         </div>
                                     </div>
                                 }
@@ -208,10 +208,13 @@
                         Merk
                         <input class="login-input" @bind="_editor.Merk" maxlength="255" />
                     </label>
-                    <label>
-                        Supplier
-                        <input class="login-input" @bind="_editor.Supplier" maxlength="255" />
-                    </label>
+                    @if (_editor.IsEdit)
+                    {
+                        <label>
+                            Supplier
+                            <input class="login-input" @bind="_editor.Supplier" maxlength="255" />
+                        </label>
+                    }
                     <label>
                         Kelompok
                         <input class="login-input" @bind="_editor.Kelompok" maxlength="255" />
@@ -301,30 +304,18 @@
                         </label>
                         <div></div>
                         <label>
-                            Harga 1 *
+                            H.Normal *
                             <input type="number" step="any" min="0" class="login-input" @bind="se.s.Harga" />
                         </label>
                         <label>
-                            Harga 2
+                            H.Installatir
                             <input type="number" step="any" min="0" class="login-input" @bind="se.s.Harga2" />
                         </label>
                         <label>
-                            Harga 3
+                            H.Grosir
                             <input type="number" step="any" min="0" class="login-input" @bind="se.s.Harga3" />
                         </label>
                     </div>
-
-                    <details class="mb-legacy">
-                        <summary>Kolom legacy (PL / SP / B1 / B2 / B3 / EC)</summary>
-                        <div class="mb-form-grid mb-form-grid-4">
-                            <label>PL <input type="number" step="any" class="login-input" @bind="se.s.PL" /></label>
-                            <label>SP <input type="number" step="any" class="login-input" @bind="se.s.Sp" /></label>
-                            <label>B1 <input type="number" step="any" class="login-input" @bind="se.s.B1" /></label>
-                            <label>B2 <input type="number" step="any" class="login-input" @bind="se.s.B2" /></label>
-                            <label>B3 <input type="number" step="any" class="login-input" @bind="se.s.B3" /></label>
-                            <label>EC <input type="number" step="any" class="login-input" @bind="se.s.Ec" /></label>
-                        </div>
-                    </details>
 
                     @if (se.s.PakaiHargaQty == 1)
                     {
@@ -333,9 +324,7 @@
                                 <thead>
                                     <tr>
                                         <th>Min Qty</th>
-                                        <th>Harga 1</th>
-                                        <th>Harga 2</th>
-                                        <th>Harga 3</th>
+                                        <th>H.Qty</th>
                                         <th>Keterangan</th>
                                         <th></th>
                                     </tr>
@@ -346,8 +335,6 @@
                                         <tr>
                                             <td><input type="number" step="any" min="0" class="login-input mb-qty-input" @bind="qe.q.MinQty" /></td>
                                             <td><input type="number" step="any" min="0" class="login-input mb-qty-input" @bind="qe.q.Harga" /></td>
-                                            <td><input type="number" step="any" min="0" class="login-input mb-qty-input" @bind="qe.q.Harga2" /></td>
-                                            <td><input type="number" step="any" min="0" class="login-input mb-qty-input" @bind="qe.q.Harga3" /></td>
                                             <td><input class="login-input mb-qty-input" @bind="qe.q.Keterangan" maxlength="255" /></td>
                                             <td>
                                                 <button type="button" class="mb-btn mb-btn-danger" @onclick="() => RemoveQty(se.i, qe.i)">✕</button>

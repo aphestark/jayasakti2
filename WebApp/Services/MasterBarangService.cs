@@ -13,17 +13,15 @@ public class MasterBarangApiResult<T>
 
 /// <summary>
 /// Client API master barang untuk WebApp. Setiap request mutasi membawa
-/// Bearer token sesi dari localStorage (AuthService.TokenKey).
+/// cookie sesi HttpOnly yang dikelola Backend.
 /// </summary>
 public class MasterBarangService
 {
     private readonly HttpClient _http;
-    private readonly BrowserStorage _storage;
-
-    public MasterBarangService(BackendApiClient api, BrowserStorage storage)
+    
+    public MasterBarangService(BackendApiClient api)
     {
         _http = api.Http;
-        _storage = storage;
     }
 
     public async Task<MasterBarangApiResult<PagedResult<MasterBarangDto>>> BrowseAsync(
@@ -61,13 +59,7 @@ public class MasterBarangService
     {
         try
         {
-            var token = await _storage.GetAsync(AuthService.TokenKey);
-            if (string.IsNullOrWhiteSpace(token))
-                return new MasterBarangApiResult<byte[]> { Error = "Sesi login tidak ditemukan. Silakan login ulang." };
-
             using var request = new HttpRequestMessage(HttpMethod.Get, "/api/master-barang/template");
-            request.Headers.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
 
             var response = await _http.SendAsync(request);
             if (!response.IsSuccessStatusCode)
@@ -87,13 +79,6 @@ public class MasterBarangService
     {
         try
         {
-            var token = await _storage.GetAsync(AuthService.TokenKey);
-            if (string.IsNullOrWhiteSpace(token))
-                return new MasterBarangApiResult<MasterBarangImportResult>
-                {
-                    Error = "Sesi login tidak ditemukan. Silakan login ulang."
-                };
-
             using var form = new MultipartFormDataContent();
             var fileContent = new ByteArrayContent(content);
             fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(
@@ -104,8 +89,6 @@ public class MasterBarangService
             {
                 Content = form
             };
-            request.Headers.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
 
             var response = await _http.SendAsync(request);
             if (!response.IsSuccessStatusCode)
@@ -135,13 +118,7 @@ public class MasterBarangService
     {
         try
         {
-            var token = await _storage.GetAsync(AuthService.TokenKey);
-            if (string.IsNullOrWhiteSpace(token))
-                return new MasterBarangApiResult<TResponse> { Error = "Sesi login tidak ditemukan. Silakan login ulang." };
-
             using var request = new HttpRequestMessage(method, url);
-            request.Headers.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
 
             if (body != null)
                 request.Content = JsonContent.Create(body);

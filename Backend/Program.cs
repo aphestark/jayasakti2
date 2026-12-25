@@ -1,11 +1,15 @@
-﻿using JayaSakti.Contracts;
+using JayaSakti.Contracts;
 using Backend.Models;
 using Backend.Services;
+using Backend.Middleware;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+const string AuthCookieName = "jayasakti.session";
 
 // Tulis log ke console dan file harian; simpan maksimal 30 file.
 Log.Logger = new LoggerConfiguration()
@@ -24,6 +28,29 @@ builder.Services.AddDbContext<rapi_dbContext>(
     options => options.UseMySql(builder.Configuration.GetConnectionString("DefaultConnection"), 
     new MariaDbServerVersion(new Version(10, 11, 0))));
 
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.ContentType = "application/json";
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new { error = "Terlalu banyak permintaan. Coba lagi beberapa saat." },
+            cancellationToken);
+    };
+
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: GetClientPartitionKey(context),
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 120,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+});
+
 // Register application services
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<IBarangService, BarangService>();
@@ -34,6 +61,8 @@ builder.Services.AddScoped<IJualRetailService, JualRetailService>();
 builder.Services.AddScoped<IOperatorService, OperatorService>();
 // Sesi login operator untuk WebApp (token opaque di IMemoryCache).
 builder.Services.AddSingleton<IAuthSessionStore, AuthSessionStore>();
+// Perlindungan login WebApp: captcha penjumlahan + pinalti bertingkat.
+builder.Services.AddSingleton<ILoginGuardService, LoginGuardService>();
 // Identitas toko (tabel app_setting).
 builder.Services.AddScoped<IAppSettingService, AppSettingService>();
 
@@ -59,7 +88,8 @@ builder.Services.AddCors(options =>
                     "https://localhost:7113"
                 })
             .AllowAnyHeader()
-            .AllowAnyMethod();
+            .AllowAnyMethod()
+            .AllowCredentials();
     });
 });
 
@@ -74,6 +104,8 @@ app.UseSwaggerUI();
 
 // Harus dipanggil sebelum endpoint agar preflight OPTIONS ikut tertangani.
 app.UseCors(WebAppCorsPolicy);
+app.UseRateLimiter();
+app.UseMiddleware<AppKeyMiddleware>();
 
 // Log API outcomes, including failed CRUD requests, without recording request bodies.
 app.UseSerilogRequestLogging(options =>
@@ -343,6 +375,8 @@ app.MapPost("/api/operator/auth/login", async (
     LoginRequest request,
     IOperatorService operatorService,
     IAuthSessionStore sessions,
+    ILoginGuardService loginGuard,
+    HttpContext httpContext,
     ILogger<Program> logger) =>
 {
     logger.LogDebug("POST /api/operator/auth/login -> userId={UserId}", request.UserId);
@@ -350,18 +384,57 @@ app.MapPost("/api/operator/auth/login", async (
     if (string.IsNullOrWhiteSpace(request.UserId) || string.IsNullOrWhiteSpace(request.Password))
         return Results.BadRequest(new { error = "User id dan sandi tidak boleh kosong" });
 
+    var guard = loginGuard.CheckAttempt(request.UserId, request.CaptchaId, request.CaptchaAnswer);
+
+    if (guard.Status == LoginGuardCheckStatus.Locked)
+    {
+        httpContext.Response.Headers.RetryAfter = guard.Protection.RetryAfterSeconds.ToString();
+        return Results.Json(BuildLoginError(
+            $"Terlalu banyak percobaan login gagal. Coba lagi dalam {FormatPenaltyDuration(guard.Protection.RetryAfterSeconds)}.",
+            guard.Protection), statusCode: StatusCodes.Status429TooManyRequests);
+    }
+
+    if (guard.Status is LoginGuardCheckStatus.CaptchaRequired or LoginGuardCheckStatus.CaptchaInvalid)
+    {
+        var message = guard.Status == LoginGuardCheckStatus.CaptchaRequired
+            ? "Jawab captcha terlebih dahulu."
+            : "Jawaban captcha salah. Coba lagi.";
+        return Results.Json(BuildLoginError(message, guard.Protection),
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
     var result = await operatorService.LoginOperatorAsync(request.UserId, request.Password);
 
     if (!result.Success || result.Data == null)
-        return Results.Json(new { error = result.Message }, statusCode: StatusCodes.Status401Unauthorized);
+    {
+        var protection = loginGuard.RecordFailure(request.UserId);
+        logger.LogWarning(
+            "Login operator gagal untuk user: {UserId} (percobaan ke-{Attempts}, pinalti {PenaltySeconds} detik)",
+            request.UserId, protection.FailedAttempts, protection.RetryAfterSeconds);
+
+        if (protection.RetryAfterSeconds > 0)
+            httpContext.Response.Headers.RetryAfter = protection.RetryAfterSeconds.ToString();
+
+        var message = protection.RetryAfterSeconds > 0
+            ? $"Login gagal. Terlalu banyak percobaan, coba lagi dalam {FormatPenaltyDuration(protection.RetryAfterSeconds)}."
+            : result.Message;
+
+        return Results.Json(BuildLoginError(message, protection),
+            statusCode: protection.RetryAfterSeconds > 0
+                ? StatusCodes.Status429TooManyRequests
+                : StatusCodes.Status401Unauthorized);
+    }
+
+    loginGuard.RecordSuccess(request.UserId);
 
     var (token, expiresAt) = sessions.CreateSession(result.Data);
+    httpContext.Response.Cookies.Append(AuthCookieName, token, CreateAuthCookieOptions(expiresAt));
 
     return Results.Ok(new OperatorLoginResponse
     {
         Success = true,
         Message = result.Message,
-        Token = token,
+        Token = string.Empty,
         ExpiresAt = expiresAt,
         Data = result.Data
     });
@@ -369,12 +442,22 @@ app.MapPost("/api/operator/auth/login", async (
 .WithName("AuthLoginOperator");
 
 /// <summary>
+/// Status perlindungan login (wajib captcha / sisa pinalti) untuk satu user id.
+/// Dipakai halaman login untuk menampilkan captcha dan hitung mundur pinalti.
+/// </summary>
+app.MapGet("/api/operator/auth/login-status", (string? userId, ILoginGuardService loginGuard) =>
+{
+    return Results.Ok(loginGuard.GetStatus(userId));
+})
+.WithName("AuthLoginStatus");
+
+/// <summary>
 /// Mengembalikan data operator pemilik token. Dipakai WebApp untuk memastikan
 /// sesi di localStorage masih valid sebelum menampilkan halaman terproteksi.
 /// </summary>
 app.MapGet("/api/operator/auth/me", (HttpRequest request, IAuthSessionStore sessions) =>
 {
-    var token = ReadBearerToken(request);
+    var token = ReadSessionToken(request);
     var info = sessions.GetSession(token);
 
     if (info == null)
@@ -390,7 +473,8 @@ app.MapGet("/api/operator/auth/me", (HttpRequest request, IAuthSessionStore sess
 /// </summary>
 app.MapPost("/api/operator/auth/logout", (HttpRequest request, IAuthSessionStore sessions) =>
 {
-    sessions.RemoveSession(ReadBearerToken(request));
+    sessions.RemoveSession(ReadSessionToken(request));
+    request.HttpContext.Response.Cookies.Delete(AuthCookieName, CreateAuthCookieOptions(DateTimeOffset.UtcNow));
     return Results.Ok(new { message = "Logout berhasil" });
 })
 .WithName("AuthLogoutOperator");
@@ -423,7 +507,7 @@ app.MapPut("/api/settings/store", async (
     IAuthSessionStore sessions,
     ILogger<Program> logger) =>
 {
-    var operatorInfo = sessions.GetSession(ReadBearerToken(httpRequest));
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
     if (operatorInfo == null)
         return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
             statusCode: StatusCodes.Status401Unauthorized);
@@ -475,7 +559,7 @@ app.MapGet("/api/master-barang/template", async (
     IMasterBarangService service,
     ILogger<Program> logger) =>
 {
-    var operatorInfo = sessions.GetSession(ReadBearerToken(httpRequest));
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
     if (operatorInfo == null)
         return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
             statusCode: StatusCodes.Status401Unauthorized);
@@ -503,7 +587,7 @@ app.MapPost("/api/master-barang/cache/invalidate", (
     IMasterBarangService service,
     ILogger<Program> logger) =>
 {
-    var operatorInfo = sessions.GetSession(ReadBearerToken(httpRequest));
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
     if (operatorInfo == null)
         return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
             statusCode: StatusCodes.Status401Unauthorized);
@@ -517,7 +601,7 @@ app.MapPost("/api/master-barang/cache/invalidate", (
 
 /// <summary>
 /// Import master barang dari file Excel template (.xlsx, maks 5 MB).
-/// Kode baru ditambah, kode yang sudah ada diperbarui.
+/// Upsert: kode yang sudah ada diperbarui lebih dulu, kode baru ditambah.
 /// </summary>
 app.MapPost("/api/master-barang/import", async (
     IFormFile file,
@@ -526,7 +610,7 @@ app.MapPost("/api/master-barang/import", async (
     IMasterBarangService service,
     ILogger<Program> logger) =>
 {
-    var operatorInfo = sessions.GetSession(ReadBearerToken(httpRequest));
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
     if (operatorInfo == null)
         return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
             statusCode: StatusCodes.Status401Unauthorized);
@@ -574,7 +658,7 @@ app.MapPost("/api/master-barang", async (
     IMasterBarangService service,
     ILogger<Program> logger) =>
 {
-    var operatorInfo = sessions.GetSession(ReadBearerToken(httpRequest));
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
     if (operatorInfo == null)
         return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
             statusCode: StatusCodes.Status401Unauthorized);
@@ -595,7 +679,7 @@ app.MapPut("/api/master-barang/{kode}", async (
     IMasterBarangService service,
     ILogger<Program> logger) =>
 {
-    var operatorInfo = sessions.GetSession(ReadBearerToken(httpRequest));
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
     if (operatorInfo == null)
         return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
             statusCode: StatusCodes.Status401Unauthorized);
@@ -614,7 +698,7 @@ app.MapDelete("/api/master-barang/{kode}", async (
     IMasterBarangService service,
     ILogger<Program> logger) =>
 {
-    var operatorInfo = sessions.GetSession(ReadBearerToken(httpRequest));
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
     if (operatorInfo == null)
         return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
             statusCode: StatusCodes.Status401Unauthorized);
@@ -666,7 +750,7 @@ app.MapPost("/api/supplier", async (
     ISupplierService service,
     ILogger<Program> logger) =>
 {
-    var operatorInfo = sessions.GetSession(ReadBearerToken(httpRequest));
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
     if (operatorInfo == null)
         return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
             statusCode: StatusCodes.Status401Unauthorized);
@@ -689,7 +773,7 @@ app.MapPut("/api/supplier/{id}", async (
     ISupplierService service,
     ILogger<Program> logger) =>
 {
-    var operatorInfo = sessions.GetSession(ReadBearerToken(httpRequest));
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
     if (operatorInfo == null)
         return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
             statusCode: StatusCodes.Status401Unauthorized);
@@ -708,7 +792,7 @@ app.MapDelete("/api/supplier/{id}", async (
     ISupplierService service,
     ILogger<Program> logger) =>
 {
-    var operatorInfo = sessions.GetSession(ReadBearerToken(httpRequest));
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
     if (operatorInfo == null)
         return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
             statusCode: StatusCodes.Status401Unauthorized);
@@ -719,6 +803,98 @@ app.MapDelete("/api/supplier/{id}", async (
     return MapSupplierSaveResult(result);
 })
 .WithName("DeleteSupplier");
+
+// ─── Operator CRUD Endpoints ───
+// CRUD operator pada tabel rapi_operator. Mutasi wajib Bearer token sesi.
+// Hak: 100 = Admin, 50 = Kasir.
+
+app.MapGet("/api/operator", async (
+    string? search,
+    int page,
+    int pageSize,
+    IOperatorService service,
+    ILogger<Program> logger) =>
+{
+    if (page <= 0) page = 1;
+    if (pageSize <= 0) pageSize = 20;
+
+    logger.LogDebug("GET /api/operator -> search={Search}, page={Page}, pageSize={PageSize}",
+        search, page, pageSize);
+
+    var result = await service.BrowseAsync(search, page, pageSize);
+    return Results.Ok(result);
+})
+.WithName("BrowseOperator");
+
+app.MapGet("/api/operator/{id}", async (
+    string id,
+    IOperatorService service) =>
+{
+    var result = await service.GetByIdAsync(id);
+    if (result == null)
+        return Results.NotFound(new { error = $"Operator '{id}' tidak ditemukan" });
+
+    return Results.Ok(result);
+})
+.WithName("GetOperatorById");
+
+app.MapPost("/api/operator", async (
+    OperatorRequest request,
+    HttpRequest httpRequest,
+    IAuthSessionStore sessions,
+    IOperatorService service,
+    ILogger<Program> logger) =>
+{
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
+    if (operatorInfo == null)
+        return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    logger.LogDebug("POST /api/operator -> userId={UserId}", request.UserId);
+
+    var result = await service.CreateAsync(request);
+    return MapOperatorSaveResult(result, request.UserId);
+})
+.WithName("CreateOperator");
+
+app.MapPut("/api/operator/{id}", async (
+    string id,
+    OperatorRequest request,
+    HttpRequest httpRequest,
+    IAuthSessionStore sessions,
+    IOperatorService service,
+    ILogger<Program> logger) =>
+{
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
+    if (operatorInfo == null)
+        return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    logger.LogDebug("PUT /api/operator/{UserId}", id);
+
+    var result = await service.UpdateAsync(id, request);
+    return MapOperatorSaveResult(result);
+})
+.WithName("UpdateOperator");
+
+app.MapDelete("/api/operator/{id}", async (
+    string id,
+    HttpRequest httpRequest,
+    IAuthSessionStore sessions,
+    IOperatorService service,
+    ILogger<Program> logger) =>
+{
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
+    if (operatorInfo == null)
+        return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    logger.LogDebug("DELETE /api/operator/{UserId}", id);
+
+    var result = await service.DeleteAsync(id);
+    return MapOperatorSaveResult(result);
+})
+.WithName("DeleteOperator");
 
 app.Run();
 
@@ -763,13 +939,69 @@ static IResult MapSupplierSaveResult(SupplierSaveResult result, string? createdI
 }
 
 /// <summary>
-/// Membaca token dari header "Authorization: Bearer &lt;token&gt;".
+/// Memetakan hasil simpan operator ke respons HTTP
+/// (400 validasi / 404 tidak ada / 409 konflik / 500 gagal).
 /// </summary>
-static string? ReadBearerToken(HttpRequest request)
+static IResult MapOperatorSaveResult(OperatorSaveResult result, string? createdId = null)
 {
+    return result.Status switch
+    {
+        OperatorSaveStatus.Ok => createdId == null
+            ? Results.Ok(new { message = "Tersimpan" })
+            : Results.Created($"/api/operator/{Uri.EscapeDataString(createdId.Trim())}", new { message = "Tersimpan" }),
+
+        OperatorSaveStatus.ValidationFailed => Results.BadRequest(new { error = result.Error }),
+        OperatorSaveStatus.NotFound => Results.NotFound(new { error = result.Error }),
+        OperatorSaveStatus.Conflict => Results.Conflict(new { error = result.Error }),
+        _ => Results.Json(new { error = string.IsNullOrEmpty(result.Error) ? "Gagal menyimpan data." : result.Error },
+            statusCode: StatusCodes.Status500InternalServerError)
+    };
+}
+
+/// <summary>
+/// Membuat respons error login berisi status perlindungan (captcha/pinalti).
+/// </summary>
+static LoginErrorResponse BuildLoginError(string error, LoginProtectionStatus protection) => new()
+{
+    Error = error,
+    RequiresCaptcha = protection.RequiresCaptcha,
+    Captcha = protection.Captcha,
+    RetryAfterSeconds = protection.RetryAfterSeconds,
+    LockedUntil = protection.LockedUntil,
+    FailedAttempts = protection.FailedAttempts
+};
+
+/// <summary>
+/// Format durasi pinalti untuk pesan error (detik atau menit).
+/// </summary>
+static string FormatPenaltyDuration(int seconds)
+{
+    if (seconds >= 60 && seconds % 60 == 0)
+        return $"{seconds / 60} menit";
+
+    return $"{seconds} detik";
+}
+
+static string GetClientPartitionKey(HttpContext context) =>
+    context.Connection.RemoteIpAddress?.MapToIPv4().ToString() ?? "unknown";
+
+static CookieOptions CreateAuthCookieOptions(DateTimeOffset expiresAt) => new()
+{
+    HttpOnly = true,
+    Secure = true,
+    SameSite = SameSiteMode.None,
+    Path = "/",
+    Expires = expiresAt
+};
+
+static string? ReadSessionToken(HttpRequest request)
+{
+    if (request.Cookies.TryGetValue(AuthCookieName, out var cookieToken)
+        && !string.IsNullOrWhiteSpace(cookieToken))
+        return cookieToken;
+
     var header = request.Headers.Authorization.ToString();
     const string prefix = "Bearer ";
-
     if (string.IsNullOrWhiteSpace(header) || !header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
         return null;
 

@@ -95,7 +95,7 @@ public static class MasterBarangValidator
                     if (!seenMinQty.Add(q.MinQty))
                         return $"Min qty {FormatQty(q.MinQty)} pada satuan '{satuan}' duplikat.";
 
-                    if (q.Harga is < 0 || q.Harga2 is < 0 || q.Harga3 is < 0)
+                    if (q.Harga is < 0)
                         return $"Harga qty untuk '{satuan}' tidak boleh negatif.";
 
                     if (TextLength(q.Keterangan) > 255)

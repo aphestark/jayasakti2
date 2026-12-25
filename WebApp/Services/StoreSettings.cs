@@ -1,4 +1,4 @@
-﻿using JayaSakti.Contracts;
+using JayaSakti.Contracts;
 using System.Net.Http.Json;
 using System.Text.Json;
 
@@ -93,16 +93,10 @@ public class StoreSettings
 
         try
         {
-            var token = await _storage.GetAsync(AuthService.TokenKey);
-            if (string.IsNullOrWhiteSpace(token))
-                return "Sesi login tidak ditemukan. Silakan login ulang.";
-
             using var request = new HttpRequestMessage(HttpMethod.Put, "/api/settings/store")
             {
                 Content = JsonContent.Create(new { storeName = cleanName, tagline = cleanTagline })
             };
-            request.Headers.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
 
             var response = await _api.Http.SendAsync(request);
 

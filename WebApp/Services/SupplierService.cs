@@ -12,18 +12,16 @@ public class SupplierApiResult<T>
 
 /// <summary>
 /// Client API master supplier untuk WebApp. Setiap request membawa Bearer token
-/// sesi dari localStorage (AuthService.TokenKey); mutasi ditolak backend bila
+/// cookie sesi HttpOnly; mutasi ditolak backend bila
 /// token tidak valid.
 /// </summary>
 public class SupplierService
 {
     private readonly HttpClient _http;
-    private readonly BrowserStorage _storage;
-
-    public SupplierService(BackendApiClient api, BrowserStorage storage)
+    
+    public SupplierService(BackendApiClient api)
     {
         _http = api.Http;
-        _storage = storage;
     }
 
     public async Task<SupplierApiResult<PagedResult<SupplierDto>>> BrowseAsync(
@@ -57,13 +55,7 @@ public class SupplierService
     {
         try
         {
-            var token = await _storage.GetAsync(AuthService.TokenKey);
-            if (string.IsNullOrWhiteSpace(token))
-                return new SupplierApiResult<TResponse> { Error = "Sesi login tidak ditemukan. Silakan login ulang." };
-
             using var request = new HttpRequestMessage(method, url);
-            request.Headers.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
 
             if (body != null)
                 request.Content = JsonContent.Create(body);

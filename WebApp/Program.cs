@@ -26,6 +26,7 @@ builder.Services.AddSingleton<BrowserStorage>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<WebApp.Services.MasterBarangService>();
 builder.Services.AddScoped<WebApp.Services.SupplierService>();
+builder.Services.AddScoped<WebApp.Services.OperatorService>();
 builder.Services.AddScoped<AuthenticationStateProvider, TokenAuthenticationStateProvider>();
 
 // Identitas toko/aplikasi (nama toko bisa diubah dari halaman Pengaturan).

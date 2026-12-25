@@ -377,6 +377,7 @@ public class MasterBarangService : IMasterBarangService
         foreach (var entry in parsed.Entries)
         {
             var kode = entry.Request.KodeBrg?.Trim() ?? string.Empty;
+            entry.Request.KodeBrg = kode;
 
             if (entry.Errors.Count > 0)
             {
@@ -385,25 +386,17 @@ public class MasterBarangService : IMasterBarangService
                 continue;
             }
 
-            // Foto tidak ada di template: pakai foto lama bila barang sudah ada.
-            var existing = await GetByKodeAsync(kode);
-            MasterBarangSaveResult save;
-            if (existing != null)
+            var (save, created) = await UpsertAsync(entry.Request);
+            if (save.Status == MasterBarangSaveStatus.Ok)
             {
-                entry.Request.Foto = existing.Foto;
-                save = await UpdateAsync(existing.KodeBrg, entry.Request);
-                if (save.Status == MasterBarangSaveStatus.Ok)
-                    result.Updated++;
+                if (created)
+                    result.Created++;
                 else
-                    result.Errors.Add(new MasterBarangImportError { Row = entry.FirstRow, KodeBrg = kode, Message = save.Error });
+                    result.Updated++;
             }
             else
             {
-                save = await CreateAsync(entry.Request);
-                if (save.Status == MasterBarangSaveStatus.Ok)
-                    result.Created++;
-                else
-                    result.Errors.Add(new MasterBarangImportError { Row = entry.FirstRow, KodeBrg = kode, Message = save.Error });
+                result.Errors.Add(new MasterBarangImportError { Row = entry.FirstRow, KodeBrg = kode, Message = save.Error });
             }
         }
 
@@ -412,6 +405,71 @@ public class MasterBarangService : IMasterBarangService
                 result.TotalBarang, result.Created, result.Updated, result.Errors.Count);
 
         return result;
+    }
+
+    /// <summary>
+    /// Upsert satu barang hasil import: kode yang sudah ada diperbarui lebih
+    /// dulu, kode yang belum ada ditambah. Foto dan kolom legacy (PL/SP/B1/B2/
+    /// B3/EC) yang tidak ada di template dipertahankan dari data lama.
+    /// </summary>
+    private async Task<(MasterBarangSaveResult Result, bool Created)> UpsertAsync(MasterBarangRequest request)
+    {
+        var kode = request.KodeBrg.Trim();
+        var existing = await GetByKodeAsync(kode);
+
+        if (existing != null)
+        {
+            PreserveLegacyFields(request, existing);
+            request.Foto = existing.Foto;
+
+            var update = await UpdateAsync(existing.KodeBrg, request);
+            if (update.Status != MasterBarangSaveStatus.NotFound)
+                return (update, false);
+
+            // Barang terhapus di antara lookup dan update: lanjut insert.
+        }
+
+        var create = await CreateAsync(request);
+        if (create.Status == MasterBarangSaveStatus.Conflict)
+        {
+            // Barang dibuat bersamaan oleh proses lain: coba update lagi.
+            var raced = await GetByKodeAsync(kode);
+            if (raced != null)
+            {
+                PreserveLegacyFields(request, raced);
+                request.Foto = raced.Foto;
+                return (await UpdateAsync(raced.KodeBrg, request), false);
+            }
+        }
+
+        return (create, true);
+    }
+
+    /// <summary>
+    /// Template Excel tidak memuat kolom legacy per satuan. Salin nilai lama
+    /// untuk satuan yang sama agar tidak hilang saat import melakukan update.
+    /// </summary>
+    private static void PreserveLegacyFields(MasterBarangRequest request, MasterBarangDto existing)
+    {
+        if (existing.Details.Count == 0)
+            return;
+
+        var bySatuan = new Dictionary<string, BarangDetailDto>(StringComparer.OrdinalIgnoreCase);
+        foreach (var d in existing.Details)
+            bySatuan[d.Satuan.Trim()] = d;
+
+        foreach (var d in request.Details)
+        {
+            if (!bySatuan.TryGetValue(d.Satuan.Trim(), out var old))
+                continue;
+
+            d.PL = old.PL;
+            d.Sp = old.Sp;
+            d.B1 = old.B1;
+            d.B2 = old.B2;
+            d.B3 = old.B3;
+            d.Ec = old.Ec;
+        }
     }
 
     /// <summary>
@@ -436,8 +494,6 @@ public class MasterBarangService : IMasterBarangService
                 q.satuan,
                 q.min_qty,
                 q.harga1,
-                q.harga2,
-                q.harga3,
                 q.keterangan
             })
             .ToListAsync();
@@ -452,9 +508,7 @@ public class MasterBarangService : IMasterBarangService
                 g => g.Select(q => new BarangHargaQtyDto
                 {
                     MinQty = q.min_qty,
-                    Harga = q.harga1 ?? q.harga2 ?? q.harga3,
-                    Harga2 = q.harga2,
-                    Harga3 = q.harga3,
+                    Harga = q.harga1,
                     Keterangan = q.keterangan ?? string.Empty
                 }).ToList());
 
@@ -607,8 +661,6 @@ public class MasterBarangService : IMasterBarangService
                     satuan = d.Satuan.Trim(),
                     min_qty = q.MinQty,
                     harga1 = RoundPrice(q.Harga),
-                    harga2 = RoundPrice(q.Harga2),
-                    harga3 = RoundPrice(q.Harga3),
                     keterangan = NormalizeText(q.Keterangan, 255)
                 });
             }

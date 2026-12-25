@@ -142,6 +142,18 @@ barang dengan ringkasan harga per satuan, pencarian, paging, serta modal
 tambah/ubah/hapus yang mendukung multi satuan, 3 level harga, dan tier harga
 sesuai qty.
 
+## 20261225_01_harga_qty_satu_harga.sql
+
+Menyederhanakan harga qty (qty break) menjadi **satu harga**: `rapi_brg_harga_qty`
+hanya memakai kolom `harga1`. Nilai `harga2`/`harga3` lama dipindahkan ke `harga1`
+bila `harga1` NULL, lalu kolom `harga2` dan `harga3` dihapus. Aman dijalankan
+berulang.
+
+```powershell
+mysql -h kurniawandavid.my.id -u rapiteknik -p rapi_db < Database\20261225_01_harga_qty_satu_harga.sql
+mysql -h kurniawandavid.my.id -u rapiteknik -p jayasakti2 < Database\20261225_01_harga_qty_satu_harga.sql
+```
+
 ## 20261224_02_rapi_supplier.sql
 
 Membuat tabel master supplier `rapi_supplier` (`id_supplier` PK, `supplier`,
@@ -173,3 +185,4 @@ dengan pencarian, paging, serta modal tambah/ubah/hapus. Pada form Tambah,
 kode supplier dibuat otomatis oleh server (`S` + nomor urut 5 digit) dan
 tidak perlu diketik. Kode supplier dipakai di URL API sehingga tidak boleh
 mengandung spasi atau garis miring.
+

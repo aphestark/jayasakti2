@@ -114,4 +114,25 @@ public class MasterBarangValidatorTests
         var error = MasterBarangValidator.Validate(req, isUpdate: true);
         Assert.NotNull(error);
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("-")]
+    public void EmptySupplier_IsAllowed(string supplier)
+    {
+        var req = ValidRequest();
+        req.Supplier = supplier;
+
+        Assert.Null(MasterBarangValidator.Validate(req, isUpdate: false));
+    }
+
+    [Fact]
+    public void NullSupplier_IsAllowed()
+    {
+        var req = ValidRequest();
+        req.Supplier = null!;
+
+        Assert.Null(MasterBarangValidator.Validate(req, isUpdate: false));
+    }
 }

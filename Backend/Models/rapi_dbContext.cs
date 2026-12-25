@@ -348,13 +348,11 @@ public partial class rapi_dbContext : DbContext
                 .HasMaxLength(20)
                 .UseCollation("big5_chinese_ci")
                 .HasCharSet("big5");
-            entity.Property(e => e.area_tran).HasColumnType("tinyint(4)");
             entity.Property(e => e.hak).HasColumnType("int(11)");
             entity.Property(e => e.sandi)
                 .HasMaxLength(50)
                 .UseCollation("big5_chinese_ci")
                 .HasCharSet("big5");
-            entity.Property(e => e.sandi_laporan).HasMaxLength(50);
         });
 
         modelBuilder.Entity<rapi_sales>(entity =>

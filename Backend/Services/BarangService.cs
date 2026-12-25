@@ -216,8 +216,6 @@ public class BarangService : IBarangService
                 q.satuan,
                 q.min_qty,
                 q.harga1,
-                q.harga2,
-                q.harga3,
                 q.keterangan
             })
             .AsNoTracking()
@@ -233,9 +231,7 @@ public class BarangService : IBarangService
                 g => g.Select(q => new BarangHargaQtyDto
                 {
                     MinQty = q.min_qty,
-                    Harga = q.harga1 ?? q.harga2 ?? q.harga3,
-                    Harga2 = q.harga2,
-                    Harga3 = q.harga3,
+                    Harga = q.harga1,
                     Keterangan = q.keterangan ?? string.Empty
                 }).ToList());
 

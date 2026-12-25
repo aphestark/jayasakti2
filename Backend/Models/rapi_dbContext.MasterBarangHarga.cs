@@ -60,8 +60,6 @@ public partial class rapi_dbContext
                 .IsRequired()
                 .HasMaxLength(50);
             entity.Property(e => e.harga1).HasPrecision(20, 2);
-            entity.Property(e => e.harga2).HasPrecision(20, 2);
-            entity.Property(e => e.harga3).HasPrecision(20, 2);
             entity.Property(e => e.keterangan).HasMaxLength(255);
         });
 

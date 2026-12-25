@@ -2,6 +2,7 @@
 @layout KeranjangLayout
 @using System.Globalization
 @using System.Text.Json
+@using MobileApps.Services
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
 @inject IBluetoothPrinterService PrinterService
@@ -300,6 +301,13 @@
         StateHasChanged();
     }
 
+    private static HttpClient CreateBackendHttpClient(TimeSpan timeout)
+    {
+        var http = new HttpClient { Timeout = timeout };
+        http.DefaultRequestHeaders.Add("X-App-Key", AppKeyProvider.AppKey);
+        return http;
+    }
+
     private async Task<string> GetServerIpAsync()
     {
         try
@@ -450,7 +458,7 @@
             var payload = JsonSerializer.Serialize(request, JsonOptions);
             var content = new StringContent(payload, Encoding.UTF8, "application/json");
 
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            using var http = CreateBackendHttpClient(TimeSpan.FromSeconds(15));
             var response = await http.PostAsync($"{baseUrl}/api/jualretail", content);
 
             if (!response.IsSuccessStatusCode)

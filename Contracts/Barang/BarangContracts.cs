@@ -94,15 +94,13 @@ public class BarangDetailDto
 
 /// <summary>
 /// Harga barang berdasarkan qty (qty break) untuk satu satuan.
-/// Berlaku mulai <see cref="MinQty"/> (inklusif). Nilai harga null berarti
-/// memakai harga pada <see cref="BarangDetailDto"/>.
+/// Berlaku mulai <see cref="MinQty"/> (inklusif). Hanya ada 1 harga qty.
+/// Nilai harga null berarti memakai harga pada <see cref="BarangDetailDto"/>.
 /// </summary>
 public class BarangHargaQtyDto
 {
     public double MinQty { get; set; }
     public decimal? Harga { get; set; }
-    public decimal? Harga2 { get; set; }
-    public decimal? Harga3 { get; set; }
     public string Keterangan { get; set; } = string.Empty;
 }
 
