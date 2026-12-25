@@ -173,6 +173,24 @@ try {
         }
     }
 
+    # Stylesheet tidak diberi fingerprint oleh publish, jadi tambahkan ?v=<hash>
+    # ke URL-nya. Browser yang masih menyimpan CSS lama (dari deploy sebelumnya
+    # yang memakai max-age) akan langsung memakai URL baru tanpa perlu hard refresh.
+    $indexPath = Join-Path $wwwrootDir 'index.html'
+    $indexHtml = [System.IO.File]::ReadAllText($indexPath)
+    foreach ($cssTarget in @(
+            @{ Href = 'css/app.css'; File = (Join-Path $wwwrootDir 'css\app.css') },
+            @{ Href = '_content/Syncfusion.Blazor.Themes/bootstrap5.css'; File = (Join-Path $wwwrootDir '_content\Syncfusion.Blazor.Themes\bootstrap5.css') }
+        )) {
+        if (-not (Test-Path -LiteralPath $cssTarget.File)) { continue }
+        $cssHash = (Get-FileHash -LiteralPath $cssTarget.File -Algorithm SHA256).Hash.Substring(0, 10).ToLowerInvariant()
+        $indexHtml = $indexHtml.Replace("href=`"$($cssTarget.Href)`"", "href=`"$($cssTarget.Href)?v=$cssHash`"")
+    }
+    [System.IO.File]::WriteAllText($indexPath, $indexHtml, (New-Object System.Text.UTF8Encoding($false)))
+    foreach ($precompressed in @("$indexPath.br", "$indexPath.gz")) {
+        if (Test-Path $precompressed) { Remove-Item $precompressed -Force }
+    }
+
     # --- 3. File deploy: docker-compose.yml, nginx, install.sh ---------------
     $composeYml = @'
 name: jayasakti-web
@@ -214,9 +232,13 @@ server {
         expires 7d;
     }
 
+    # File .js/.css/.json di sini namanya tidak ber-fingerprint (mis. css/app.css,
+    # _content/Syncfusion.../*.css, appsettings.json), jadi jangan beri max-age
+    # panjang: setelah deploy file berubah tetapi browser/proxy masih memakai
+    # versi lama sampai cache kedaluwarsa. no-cache = selalu revalidasi via ETag.
     location ~* \.(dll|dat|blat|pdb|json|js|css)$ {
         try_files $uri =404;
-        expires 1h;
+        add_header Cache-Control "no-cache";
     }
 }
 '@
@@ -269,6 +291,13 @@ server {
     location / {
         proxy_pass http://127.0.0.1:__HOST_PORT__;
         proxy_http_version 1.1;
+        # aaPanel meng-include /www/server/nginx/conf/proxy.conf di blok http yang
+        # berisi 'proxy_cache cache_one;'. Tanpa baris ini, respons statis dari
+        # container (css/js/json dengan max-age) ikut di-cache di nginx host
+        # sehingga setelah deploy browser tetap menerima CSS lama sementara
+        # index.html (no-cache) sudah baru -> tampilan kacau. Matikan cache di
+        # lokasi ini agar deploy selalu langsung terlihat.
+        proxy_cache off;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
