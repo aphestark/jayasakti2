@@ -29,6 +29,9 @@ public class BarangSearchResult
     public double? Stok { get; set; }
     public string Catatan { get; set; } = string.Empty;
 
+    /// <summary>Foto barang (Base64), null bila tidak ada foto.</summary>
+    public string? Foto { get; set; }
+
     public List<BarangDetailDto> Details { get; set; } = new();
 }
 

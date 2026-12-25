@@ -13,6 +13,13 @@
       "skillPath": "skills/syncfusion-blazor-dropdowns/SKILL.md",
       "source": "syncfusion/blazor-ui-components-skills",
       "sourceType": "github"
+    },
+    "syncfusion-blazor-popups": {
+      "commit": "99edbb7ef116929419b5eecb7fa5cd43dc91ae8f",
+      "computedHash": "44391481f5128149c9d6a98156626751d2be09a3fbd7523cc30d403064fcb026",
+      "skillPath": "skills/syncfusion-blazor-popups/SKILL.md",
+      "source": "syncfusion/blazor-ui-components-skills",
+      "sourceType": "github"
     }
   },
   "version": 2

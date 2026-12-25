@@ -1,6 +1,18 @@
 ﻿@inherits LayoutComponentBase
-<div class="app-shell">
+@inject BrowserStorage Storage
+
+<div class="app-shell @(_collapsed ? "sidebar-collapsed" : "")">
     <aside class="sidebar">
+        <button type="button" class="sidebar-toggle"
+                aria-label="@(_collapsed ? "Lebarkan sidebar" : "Persempit sidebar")"
+                aria-expanded="@(!_collapsed)"
+                title="@(_collapsed ? "Lebarkan sidebar" : "Persempit sidebar")"
+                @onclick="ToggleSidebar">
+            <svg class="sidebar-toggle-icon @(_collapsed ? "is-collapsed" : "")" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m15 18-6-6 6-6" />
+            </svg>
+            <span class="sidebar-toggle-label">@(_collapsed ? "Lebarkan" : "Persempit")</span>
+        </button>
         <NavMenu />
     </aside>
 
@@ -8,3 +20,20 @@
         @Body
     </main>
 </div>
+
+@code {
+    private const string CollapsedKey = "ui.sidebarCollapsed";
+    private bool _collapsed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var saved = await Storage.GetAsync(CollapsedKey);
+        _collapsed = saved == "1";
+    }
+
+    private async Task ToggleSidebar()
+    {
+        _collapsed = !_collapsed;
+        await Storage.SetAsync(CollapsedKey, _collapsed ? "1" : "0");
+    }
+}

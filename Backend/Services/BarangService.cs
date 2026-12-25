@@ -2,6 +2,7 @@
 using Backend.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using System.Data;
 
 namespace Backend.Services;
 
@@ -14,6 +15,7 @@ public class BarangService : IBarangService
 {
     private const string CategoriesCacheKey = "barang:categories";
     private const string BrowseCachePrefix = "barang:browse:";
+    private const string SearchCachePrefix = "barang:search:";
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(5);
 
     // Melacak semua key yang pernah dipakai agar InvalidateCache bisa
@@ -41,7 +43,17 @@ public class BarangService : IBarangService
             return new List<BarangSearchResult>();
         }
 
-        var results = await _db.rapi_brg
+        var cacheKey = $"{SearchCachePrefix}{keyword.Trim().ToLowerInvariant()}:{maxResults}";
+
+        var results = await _cache.GetOrCreateAsync(cacheKey, async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = CacheDuration;
+            lock (_trackedKeys)
+            {
+                _trackedKeys.Add(cacheKey);
+            }
+
+            var rows = await _db.rapi_brg
             .Include(b => b.rapi_brg_detail)
             .Where(b => b.nama_brg.Contains(keyword))
             .OrderBy(b => b.nama_brg)
@@ -78,10 +90,14 @@ public class BarangService : IBarangService
             .AsNoTracking()
             .ToListAsync();
 
-        await AttachHargaQtyAsync(results);
+            await AttachHargaQtyAsync(rows);
+            await AttachFotoAsync(rows);
+            return rows;
+        });
 
-        _logger.LogInformation("Found {Count} barang(s) for keyword: {Keyword}", results.Count, keyword);
-        return results;
+        var found = results ?? new List<BarangSearchResult>();
+        _logger.LogInformation("Found {Count} barang(s) for keyword: {Keyword}", found.Count, keyword);
+        return found;
     }
 
     public async Task<PagedResult<BarangSearchResult>> BrowseAsync(int page = 1, int pageSize = 20)
@@ -141,6 +157,7 @@ public class BarangService : IBarangService
                 .ToListAsync();
 
             await AttachHargaQtyAsync(items);
+            await AttachFotoAsync(items);
 
             _logger.LogInformation("Browsing returned {Count} items (total: {TotalCount})", items.Count, totalCount);
 
@@ -245,6 +262,62 @@ public class BarangService : IBarangService
         }
     }
 
+    /// <summary>
+    /// Membaca foto (Base64) lewat SQL karena kolom rapi_brg.foto bisa
+    /// longblob maupun longtext dan tidak dipetakan ke entity EF.
+    /// TO_BASE64 bekerja untuk kedua tipe (pola sama seperti MasterBarangService).
+    /// </summary>
+    private async Task AttachFotoAsync(List<BarangSearchResult> items)
+    {
+        if (items.Count == 0)
+            return;
+
+        var kodes = items.Select(i => i.KodeBrg).Distinct().ToList();
+        var conn = _db.Database.GetDbConnection();
+        var shouldClose = conn.State != ConnectionState.Open;
+        if (shouldClose)
+            await conn.OpenAsync();
+
+        try
+        {
+            await using var cmd = conn.CreateCommand();
+            var names = new List<string>();
+            for (var i = 0; i < kodes.Count; i++)
+            {
+                var name = $"@k{i}";
+                names.Add(name);
+                var p = cmd.CreateParameter();
+                p.ParameterName = name;
+                p.Value = kodes[i];
+                cmd.Parameters.Add(p);
+            }
+
+            cmd.CommandText =
+                "SELECT kode_brg, TO_BASE64(foto) FROM rapi_brg " +
+                $"WHERE foto IS NOT NULL AND kode_brg IN ({string.Join(", ", names)})";
+
+            await using var reader = await cmd.ExecuteReaderAsync();
+            var lookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            while (await reader.ReadAsync())
+            {
+                if (await reader.IsDBNullAsync(1))
+                    continue;
+                lookup[reader.GetString(0)] = reader.GetString(1);
+            }
+
+            foreach (var item in items)
+            {
+                if (lookup.TryGetValue(item.KodeBrg, out var base64))
+                    item.Foto = base64;
+            }
+        }
+        finally
+        {
+            if (shouldClose)
+                await conn.CloseAsync();
+        }
+    }
+
     public void InvalidateCache()
     {
         // Hapus semua key yang pernah di-set oleh service ini secara presisi.
@@ -257,6 +330,6 @@ public class BarangService : IBarangService
             _trackedKeys.Clear();
         }
 
-        _logger.LogInformation("Barang cache invalidated (categories + browse)");
+        _logger.LogInformation("Barang cache invalidated (categories + browse + search)");
     }
 }

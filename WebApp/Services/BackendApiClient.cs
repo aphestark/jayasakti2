@@ -18,7 +18,7 @@ public class BackendApiClient
 
         Http = new HttpClient(new CookieCredentialsHandler())
         {
-            BaseAddress = new Uri(BackendUrl.Resolve()),
+            BaseAddress = new Uri(BackendUrl.Resolve(configuration)),
             Timeout = TimeSpan.FromSeconds(15)
         };
         Http.DefaultRequestHeaders.Add("X-App-Key", appKey);

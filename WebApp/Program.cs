@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Components.Web;
+using Syncfusion.Blazor;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using Microsoft.AspNetCore.Components.Authorization;
 using WebApp;
 using WebApp.Services;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
+builder.Services.AddSyncfusionBlazor();
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
@@ -25,6 +27,8 @@ builder.Services.AddAuthorizationCore();
 builder.Services.AddSingleton<BrowserStorage>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<WebApp.Services.MasterBarangService>();
+builder.Services.AddScoped<WebApp.Services.BarangService>();
+builder.Services.AddScoped<WebApp.Services.PenjualanService>();
 builder.Services.AddScoped<WebApp.Services.SupplierService>();
 builder.Services.AddScoped<WebApp.Services.OperatorService>();
 builder.Services.AddScoped<AuthenticationStateProvider, TokenAuthenticationStateProvider>();
