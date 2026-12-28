@@ -1,9 +1,7 @@
 <Solution>
+  <Project Path="../AndroidApps/AndroidApps.csproj" />
   <Project Path="../Backend/Backend.csproj" />
   <Project Path="../Contracts/Contracts.csproj" />
-  <Project Path="../MobileApps/MobileApps.csproj">
-    <Deploy Solution="Debug|*" />
-  </Project>
   <Project Path="../WebApp/WebApp.csproj" />
   <Project Path="AppHost.csproj" />
   <Folder Name="/Tests/">
