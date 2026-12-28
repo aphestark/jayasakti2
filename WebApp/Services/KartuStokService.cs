@@ -24,11 +24,13 @@ public class KartuStokService
     }
 
     public async Task<KartuStokApiResult<PagedResult<KartuStokDto>>> BrowseAsync(
-        string? search, int page, int pageSize)
+        string? search, int page, int pageSize, string? kode = null)
     {
         var query = new List<string> { $"page={page}", $"pageSize={pageSize}" };
         if (!string.IsNullOrWhiteSpace(search))
             query.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        if (!string.IsNullOrWhiteSpace(kode))
+            query.Add($"kode={Uri.EscapeDataString(kode.Trim())}");
 
         return await SendAsync<object, PagedResult<KartuStokDto>>(
             HttpMethod.Get, $"/api/kartustok?{string.Join('&', query)}");

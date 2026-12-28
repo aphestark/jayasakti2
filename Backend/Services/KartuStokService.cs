@@ -18,7 +18,7 @@ public class KartuStokService : IKartuStokService
         _logger = logger;
     }
 
-    public async Task<PagedResult<KartuStokDto>> BrowseAsync(string? search, int page, int pageSize)
+    public async Task<PagedResult<KartuStokDto>> BrowseAsync(string? search, int page, int pageSize, string? kode = null)
     {
         if (page < 1) page = 1;
         if (pageSize < 1) pageSize = 20;
@@ -34,10 +34,14 @@ public class KartuStokService : IKartuStokService
                 k.kode_brg.Contains(keyword));
         }
 
+        var kodeFilter = kode?.Trim() ?? string.Empty;
+        if (kodeFilter.Length > 0)
+            query = query.Where(k => k.kode_brg == kodeFilter);
+
         var totalCount = await query.CountAsync();
 
         var rows = await query
-            .OrderByDescending(k => k.tgl).ThenByDescending(k => k.Id)
+            .OrderBy(k => k.tgl).ThenBy(k => k.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync();

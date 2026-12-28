@@ -126,9 +126,18 @@ function Invoke-Remote {
     param(
         [Parameter(Mandatory)][string]$Command,
         [int]$Timeout = 900,
-        [string]$Step = ''
+        [string]$Step = '',
+        # Label singkat pengganti perintah panjang di log (mis. install.sh).
+        # Tanpa ini seluruh isi perintah dicetak, termasuk teks pesan error,
+        # sehingga layar terlihat seolah ada kegagalan walau tidak ada.
+        [string]$Label = ''
     )
-    Write-Host "    > $Command" -ForegroundColor DarkGray
+    if ($Label) {
+        Write-Host "    > $Label" -ForegroundColor DarkGray
+    }
+    else {
+        Write-Host "    > $Command" -ForegroundColor DarkGray
+    }
     $result = Invoke-SSHCommand -SessionId $script:sshSession.SessionId -Command $Command -Timeout $Timeout
     if ($result.Output) { $result.Output | ForEach-Object { Write-Host "    $_" } }
     if ($result.Error) { $result.Error | ForEach-Object { Write-Host "    $_" -ForegroundColor Yellow } }
@@ -283,6 +292,10 @@ server {
     location / {
         proxy_pass http://127.0.0.1:__HOST_PORT__;
         proxy_http_version 1.1;
+        # aaPanel meng-include /www/server/nginx/conf/proxy.conf (proxy_cache
+        # cache_one) di blok http. Matikan cache agar halaman dan API dashboard
+        # tidak pernah dilayani dari cache lama setelah deploy.
+        proxy_cache off;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -373,7 +386,9 @@ sudo docker compose up -d --force-recreate --remove-orphans
 echo "==> Menunggu dashboard siap..."
 READY=0
 for i in $(seq 1 60); do
-    if curl -fsS -o /dev/null "http://127.0.0.1:${HOST_PORT}/"; then
+    # Error koneksi sesaat saat container baru start bukan kegagalan; sembunyikan
+    # pesan curl-nya supaya log deploy tidak berisi "Connection reset by peer".
+    if curl -fs -o /dev/null --max-time 5 "http://127.0.0.1:${HOST_PORT}/" 2>/dev/null; then
         READY=1
         break
     fi
@@ -392,18 +407,36 @@ if [ -z "$TOKEN" ]; then
     exit 1
 fi
 COOKIE_JAR="$(mktemp)"
-AUTH_CODE="$(curl -sS -L -c "$COOKIE_JAR" -b "$COOKIE_JAR" -o /dev/null -w '%{http_code}' \
-    "http://127.0.0.1:${HOST_PORT}/login?t=${TOKEN}" || true)"
+AUTH_RESULT="$(curl -sS -L -c "$COOKIE_JAR" -b "$COOKIE_JAR" -o /dev/null --max-time 15 \
+    -w '%{http_code} %{url_effective}' \
+    "http://127.0.0.1:${HOST_PORT}/login?t=${TOKEN}" 2>/dev/null || true)"
 rm -f "$COOKIE_JAR"
-if [ "$AUTH_CODE" != "200" ]; then
-    echo "Login token dashboard ditolak (HTTP ${AUTH_CODE})." >&2
+AUTH_CODE="${AUTH_RESULT%% *}"
+AUTH_URL="${AUTH_RESULT#* }"
+# Token yang ditolak juga berakhir dengan HTTP 200 di halaman /login, jadi
+# URL akhirnya harus ikut diperiksa (bukan hanya kode HTTP-nya).
+if [ "$AUTH_CODE" != "200" ] || printf '%s' "$AUTH_URL" | grep -q '/login'; then
+    echo "Login token dashboard ditolak (HTTP ${AUTH_CODE:-000}, berakhir di ${AUTH_URL:-tidak diketahui})." >&2
     sudo docker logs --tail 100 "$CONTAINER_NAME" >&2 || true
     exit 1
 fi
 echo "    Login token valid."
 
 echo "==> Memeriksa HTTPS..."
-HTTPS_CODE="$(curl -sS -o /dev/null -w '%{http_code}' "https://${DOMAIN}/" || true)"
+# nginx baru saja di-reload, jadi beri beberapa kesempatan sebelum menyerah.
+HTTPS_CODE=""
+HTTPS_OK=0
+for i in $(seq 1 10); do
+    HTTPS_CODE="$(curl -sS -o /dev/null --max-time 10 -w '%{http_code}' "https://${DOMAIN}/" 2>/dev/null || true)"
+    case "$HTTPS_CODE" in
+        200|301|302|303|307|308) HTTPS_OK=1; break ;;
+    esac
+    sleep 2
+done
+if [ "$HTTPS_OK" -ne 1 ]; then
+    echo "HTTPS https://${DOMAIN}/ tidak bisa diakses (HTTP ${HTTPS_CODE:-000})." >&2
+    exit 1
+fi
 echo "    https://${DOMAIN}/ -> HTTP ${HTTPS_CODE}"
 
 echo "==> Deploy selesai: https://${DOMAIN}"
@@ -471,7 +504,7 @@ echo "==> Deploy selesai: https://${DOMAIN}"
         'sudo bash stage/install.sh'
     )
     $runCommand = $runSteps -join ' ; '
-    Invoke-Remote -Command $runCommand -Timeout 900 -Step 'install.sh'
+    Invoke-Remote -Command $runCommand -Timeout 900 -Step 'install.sh' -Label 'ekstrak paket deploy lalu jalankan install.sh'
 
     Write-Host ''
     Write-Host "Deploy selesai: https://$Domain" -ForegroundColor Cyan

@@ -1116,6 +1116,7 @@ app.MapDelete("/api/jenis-bayar/{id}", async (
 
 app.MapGet("/api/kartustok", async (
     string? search,
+    string? kode,
     int page,
     int pageSize,
     IKartuStokService service,
@@ -1124,10 +1125,10 @@ app.MapGet("/api/kartustok", async (
     if (page <= 0) page = 1;
     if (pageSize <= 0) pageSize = 20;
 
-    logger.LogDebug("GET /api/kartustok -> search={Search}, page={Page}, pageSize={PageSize}",
-        search, page, pageSize);
+    logger.LogDebug("GET /api/kartustok -> search={Search}, kode={Kode}, page={Page}, pageSize={PageSize}",
+        search, kode, page, pageSize);
 
-    var result = await service.BrowseAsync(search, page, pageSize);
+    var result = await service.BrowseAsync(search, page, pageSize, kode);
     return Results.Ok(result);
 })
 .WithName("BrowseKartuStok");

@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @using WebApp.Pages
 @inject KartuStokService Api
+@inject BarangService BarangApi
 @inject StoreSettings Store
 
 <PageTitle>Kartu Stok · @Store.StoreName</PageTitle>
@@ -10,9 +11,8 @@
     <header class="page-header">
         <div>
             <h1 class="page-title">Kartu Stok</h1>
-            <p class="page-subtitle">Mutasi stok per barang (tabel kartustok)</p>
+            <p class="page-subtitle">Pilih barang di kiri untuk melihat pergerakan stoknya</p>
         </div>
-        <button type="button" class="btn btn-primary" @onclick="OpenCreate">+ Tambah Kartu Stok</button>
     </header>
 
     @if (!string.IsNullOrEmpty(_notice))
@@ -22,61 +22,120 @@
         </div>
     }
 
-    <div class="card mb-card">
-        @if (_loading)
-        {
-            <p class="mb-empty">Memuat data kartu stok…</p>
-        }
-        else if (_error != null)
-        {
-            <p class="mb-empty is-error">@_error</p>
-        }
-        else
-        {
-            <SfGrid @ref="_grid"
-                    TValue="KartuStokDto"
-                    DataSource="_items"
-                    AllowPaging="true"
-                    AllowSorting="true"
-                    AllowFiltering="true"
-                    AllowSelection="true"
-                    AllowSearch="true"
-                    ShowColumnChooser="true"
-                    Toolbar="@(_toolbarItems)">
-                <SfSelectionSettings Type="SelectionType.Single" Mode="SelectionMode.Row" />
-                <SfSearchSettings Key="" />
-                <SfPageSettings PageSizes="@(new[] { "10", "20", "50", "100" })" PageSize="20" />
-                <SfFilterSettings Type="FilterType.Menu" />
-                <SfGridEvents TValue="KartuStokDto" OnToolbarClick="OnToolbarClick" OnRowSelected="OnRowSelected" OnRowDeselected="OnRowDeselected" />
-                <GridColumns>
-                    <GridColumn Field="@nameof(KartuStokDto.Id)" HeaderText="ID" Width="100" IsPrimaryKey="true" />
-                    <GridColumn Field="@nameof(KartuStokDto.Tgl)" HeaderText="Tanggal" Width="170" Format="dd-MM-yyyy HH:mm" />
-                    <GridColumn Field="@nameof(KartuStokDto.NoReferensi)" HeaderText="No Referensi" Width="170" />
-                    <GridColumn Field="@nameof(KartuStokDto.KodeBrg)" HeaderText="Kode Barang" Width="150" />
-                    <GridColumn Field="@nameof(KartuStokDto.Masuk)" HeaderText="Masuk" Width="110" Format="N2" TextAlign="TextAlign.Right" />
-                    <GridColumn Field="@nameof(KartuStokDto.Keluar)" HeaderText="Keluar" Width="110" Format="N2" TextAlign="TextAlign.Right" />
-                    <GridColumn Field="@nameof(KartuStokDto.SisaStok)" HeaderText="Sisa Stok" Width="120" Format="N2" TextAlign="TextAlign.Right" />
-                    <GridColumn Width="140" AllowSorting="false" AllowFiltering="false" AllowSearching="false" HeaderText="Aksi">
-                        <Template>
-                            @{
-                                var row = (context as KartuStokDto);
-                                if (row != null)
-                                {
-                                    <div class="sp-actions">
-                                        <button type="button" class="mb-btn" @onclick="() => OpenEdit(row)">Ubah</button>
-                                        <button type="button" class="mb-btn mb-btn-danger" @onclick="() => AskDelete(row)">Hapus</button>
-                                    </div>
-                                }
+    <div class="ks-layout">
+        @* ── Kiri: pencarian & daftar barang ─────────────────────────── *@
+        <section class="card pj-card ks-barang">
+            <h2 class="card-title">Barang</h2>
+            <input class="login-input pj-search"
+                   placeholder="Cari nama barang… (otomatis)"
+                   value="@_searchBarang"
+                   @oninput="OnSearchInput" />
+
+            @if (_loadingBarang)
+            {
+                <p class="mb-empty">Memuat data barang…</p>
+            }
+            else if (_errorBarang != null)
+            {
+                <p class="mb-empty is-error">@_errorBarang</p>
+            }
+            else if (_barang.Count == 0)
+            {
+                <p class="mb-empty">Tidak ada barang yang cocok.</p>
+            }
+            else
+            {
+                <div class="pj-table-wrap ks-list-wrap">
+                    <table class="pj-table ks-table">
+                        <thead>
+                            <tr>
+                                <th>Kode</th>
+                                <th>Nama</th>
+                                <th class="ks-num">Stok</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in _barang)
+                            {
+                                <tr class="ks-row @(IsSelected(item) ? "is-selected" : "")"
+                                    @onclick="() => SelectBarangAsync(item)">
+                                    <td class="ks-kode">@item.KodeBrg</td>
+                                    <td class="ks-nama">@item.NamaBrg</td>
+                                    <td class="ks-num">@FormatNumber(item.Stok ?? 0)</td>
+                                </tr>
                             }
-                        </Template>
-                    </GridColumn>
-                </GridColumns>
-                <SfEmptyDataTemplate>
-                    <span>Belum ada data kartu stok. Klik "Tambah Kartu Stok" untuk menambah.</span>
-                </SfEmptyDataTemplate>
-            </SfGrid>
-            <p class="mb-page-info jb-count">Total @_items.Count baris</p>
-        }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="mb-page-info jb-count">Total @_barang.Count barang</p>
+            }
+        </section>
+
+        @* ── Kanan: pergerakan stok barang terpilih ──────────────────── *@
+        <section class="card pj-card ks-pergerakan">
+            <h2 class="card-title">
+                Pergerakan Stok
+                @if (_selectedBarang != null)
+                {
+                    <span class="ks-title-sub">— @_selectedBarang.KodeBrg · @_selectedBarang.NamaBrg</span>
+                }
+            </h2>
+
+            @if (_selectedBarang == null)
+            {
+                <p class="mb-empty">Pilih barang di kolom kiri untuk melihat pergerakan stok.</p>
+            }
+            else if (_loadingMovements)
+            {
+                <p class="mb-empty">Memuat pergerakan stok…</p>
+            }
+            else if (_errorMovements != null)
+            {
+                <p class="mb-empty is-error">@_errorMovements</p>
+            }
+            else if (_movements.Count == 0)
+            {
+                <p class="mb-empty">Belum ada pergerakan stok untuk barang ini.</p>
+            }
+            else
+            {
+                <div class="pj-table-wrap">
+                    <table class="pj-table ks-table">
+                        <thead>
+                            <tr>
+                                <th>No</th>
+                                <th>No Referensi</th>
+                                <th>Tanggal</th>
+                                <th class="ks-num">Masuk</th>
+                                <th class="ks-num">Keluar</th>
+                                <th class="ks-num">Sisa Stok</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var (row, index) in _movements.Select((m, i) => (m, i)))
+                            {
+                                <tr>
+                                    <td>@(index + 1)</td>
+                                    <td>@row.NoReferensi</td>
+                                    <td>@row.Tgl.ToString("dd-MM-yyyy HH:mm")</td>
+                                    <td class="ks-num">@FormatNumber(row.Masuk)</td>
+                                    <td class="ks-num">@FormatNumber(row.Keluar)</td>
+                                    <td class="ks-num ks-sisa">@FormatNumber(row.SisaStok)</td>
+                                    <td>
+                                        <div class="sp-actions">
+                                            <button type="button" class="mb-btn" @onclick="() => OpenEdit(row)">Ubah</button>
+                                            <button type="button" class="mb-btn mb-btn-danger" @onclick="() => AskDelete(row)">Hapus</button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="mb-page-info jb-count">Total @_movements.Count mutasi</p>
+            }
+        </section>
     </div>
 </div>
 

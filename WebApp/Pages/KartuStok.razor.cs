@@ -1,117 +1,201 @@
+using System.Globalization;
 using JayaSakti.Contracts;
 using Microsoft.AspNetCore.Components;
-using Syncfusion.Blazor.Grids;
-using Syncfusion.Blazor.Navigations;
 
 namespace WebApp.Pages;
 
 public partial class KartuStok : IDisposable
 {
-    private SfGrid<KartuStokDto>? _grid;
-    private List<KartuStokDto> _items = [];
-    private string? _error;
+    private const int SearchDebounceMs = 350;
+    private const int BarangMax = 200;
+
+    private static readonly NumberFormatInfo IdFormat = new()
+    {
+        NumberGroupSeparator = ".",
+        NumberDecimalSeparator = ","
+    };
+
+    // ── Kolom kiri: daftar barang ──
+    private List<BarangSearchResult> _barang = [];
+    private string _searchBarang = string.Empty;
+    private string? _errorBarang;
+    private bool _loadingBarang;
+    private CancellationTokenSource? _searchDebounceCts;
+    private int _barangVersion;
+
+    // ── Kolom kanan: pergerakan stok barang terpilih ──
+    private BarangSearchResult? _selectedBarang;
+    private List<KartuStokDto> _movements = [];
+    private string? _errorMovements;
+    private bool _loadingMovements;
+    private int _movementVersion;
+
     private string? _notice;
     private bool _noticeIsError;
-    private bool _loading;
     private bool _saving;
     private bool _deleting;
     private EditorModel? _editor;
     private string? _editorError;
     private KartuStokDto? _deleteTarget;
     private string? _deleteError;
-    private KartuStokDto? _selected;
     private bool _disposed;
-
-    private readonly List<ItemModel> _toolbarItems = new()
-    {
-        new ItemModel { Text = "Tambah", TooltipText = "Tambah kartu stok", PrefixIcon = "e-add", Id = "Add" },
-        new ItemModel { Text = "Ubah", TooltipText = "Ubah kartu stok", PrefixIcon = "e-edit", Id = "Edit" },
-        new ItemModel { Text = "Hapus", TooltipText = "Hapus kartu stok", PrefixIcon = "e-delete", Id = "Delete" },
-        new ItemModel { Text = "Refresh", TooltipText = "Muat ulang", PrefixIcon = "e-refresh", Id = "Refresh" },
-        new ItemModel { Text = "Cari", PrefixIcon = "e-search", Id = "Search" },
-        new ItemModel { Text = "Kolom", PrefixIcon = "e-columnchooser", Id = "ColumnChooser" }
-    };
 
     protected override async Task OnInitializedAsync()
     {
         await Store.EnsureInitializedAsync();
-        await LoadAsync();
+        await LoadBarangAsync();
     }
 
     public void Dispose()
     {
         _disposed = true;
+        CancelSearchDebounce();
     }
 
-    private async Task LoadAsync()
+    // ── Memuat daftar barang ─────────────────────────────────────────
+
+    private async Task LoadBarangAsync()
     {
-        _loading = true;
-        _error = null;
+        var version = ++_barangVersion;
+        _loadingBarang = true;
+        _errorBarang = null;
         try
         {
-            // Paging/sort/filter ditangani SfGrid di sisi client; ambil semua baris (maks 200).
-            var result = await Api.BrowseAsync(null, 1, 200);
-            if (_disposed) return;
-
-            if (!result.Success)
+            if (string.IsNullOrWhiteSpace(_searchBarang))
             {
-                _error = result.Error;
-                _items = [];
+                var result = await BarangApi.BrowseAsync(1, BarangMax);
+                if (_disposed || version != _barangVersion) return;
+                if (!result.Success)
+                {
+                    _errorBarang = result.Error;
+                    _barang = [];
+                }
+                else if (result.Data != null)
+                {
+                    _barang = result.Data.Items;
+                }
             }
-            else if (result.Data != null)
+            else
             {
-                _items = result.Data.Items;
+                var result = await BarangApi.SearchAsync(_searchBarang.Trim(), BarangMax);
+                if (_disposed || version != _barangVersion) return;
+                if (!result.Success)
+                {
+                    _errorBarang = result.Error;
+                    _barang = [];
+                }
+                else if (result.Data != null)
+                {
+                    _barang = result.Data;
+                }
             }
         }
         finally
         {
-            if (!_disposed)
+            if (!_disposed && version == _barangVersion)
             {
-                _loading = false;
+                _loadingBarang = false;
                 StateHasChanged();
             }
         }
     }
 
-    private void OnToolbarClick(ClickEventArgs args)
+    private void OnSearchInput(ChangeEventArgs e)
     {
-        switch (args.Item?.Id)
+        _searchBarang = e.Value?.ToString() ?? string.Empty;
+        DebounceSearch();
+    }
+
+    private void DebounceSearch()
+    {
+        CancelSearchDebounce();
+        var cts = new CancellationTokenSource();
+        _searchDebounceCts = cts;
+        _ = Task.Run(async () =>
         {
-            case "Add":
-                OpenCreate();
-                break;
-            case "Edit":
-                if (_selected != null)
-                    OpenEdit(_selected);
-                else
-                    ShowNotice("Pilih baris terlebih dahulu.", error: true);
-                break;
-            case "Delete":
-                if (_selected != null)
-                    AskDelete(_selected);
-                else
-                    ShowNotice("Pilih baris terlebih dahulu.", error: true);
-                break;
-            case "Refresh":
-                _ = LoadAsync();
-                break;
+            try
+            {
+                await Task.Delay(SearchDebounceMs, cts.Token);
+            }
+            catch (TaskCanceledException)
+            {
+                return;
+            }
+
+            if (cts.IsCancellationRequested || _disposed) return;
+            await InvokeAsync(LoadBarangAsync);
+        });
+    }
+
+    private void CancelSearchDebounce()
+    {
+        if (_searchDebounceCts == null) return;
+        _searchDebounceCts.Cancel();
+        _searchDebounceCts.Dispose();
+        _searchDebounceCts = null;
+    }
+
+    private bool IsSelected(BarangSearchResult item) =>
+        _selectedBarang != null &&
+        string.Equals(_selectedBarang.KodeBrg, item.KodeBrg, StringComparison.OrdinalIgnoreCase);
+
+    private async Task SelectBarangAsync(BarangSearchResult item)
+    {
+        _selectedBarang = item;
+        await LoadMovementsAsync();
+    }
+
+    // ── Memuat pergerakan stok barang terpilih ───────────────────────
+
+    private async Task LoadMovementsAsync()
+    {
+        var version = ++_movementVersion;
+        _errorMovements = null;
+
+        if (_selectedBarang == null)
+        {
+            _movements = [];
+            _loadingMovements = false;
+            return;
+        }
+
+        _loadingMovements = true;
+        try
+        {
+            var result = await Api.BrowseAsync(null, 1, 200, _selectedBarang.KodeBrg);
+            if (_disposed || version != _movementVersion) return;
+
+            if (!result.Success)
+            {
+                _errorMovements = result.Error;
+                _movements = [];
+            }
+            else if (result.Data != null)
+            {
+                _movements = result.Data.Items;
+            }
+        }
+        finally
+        {
+            if (!_disposed && version == _movementVersion)
+            {
+                _loadingMovements = false;
+                StateHasChanged();
+            }
         }
     }
 
-    private void OnRowSelected(RowSelectEventArgs<KartuStokDto> args)
-    {
-        _selected = args.Data;
-    }
-
-    private void OnRowDeselected(RowDeselectEventArgs<KartuStokDto> args)
-    {
-        _selected = null;
-    }
+    // ── CRUD kartu stok ──────────────────────────────────────────────
 
     private void OpenCreate()
     {
         _editorError = null;
-        _editor = new EditorModel { IsEdit = false, Tgl = DateTime.Now };
+        _editor = new EditorModel
+        {
+            IsEdit = false,
+            Tgl = DateTime.Now,
+            KodeBrg = _selectedBarang?.KodeBrg ?? string.Empty
+        };
     }
 
     private void OpenEdit(KartuStokDto item)
@@ -164,7 +248,7 @@ public partial class KartuStok : IDisposable
             var wasEdit = _editor.IsEdit;
             _editor = null;
             ShowNotice(wasEdit ? "Kartu stok berhasil diubah." : "Kartu stok berhasil ditambahkan.", error: false);
-            await LoadAsync();
+            await LoadMovementsAsync();
         }
         finally
         {
@@ -200,9 +284,8 @@ public partial class KartuStok : IDisposable
             }
 
             _deleteTarget = null;
-            _selected = null;
             ShowNotice("Kartu stok berhasil dihapus.", error: false);
-            await LoadAsync();
+            await LoadMovementsAsync();
         }
         finally
         {
@@ -235,6 +318,10 @@ public partial class KartuStok : IDisposable
             SisaStok = editor.SisaStok
         };
     }
+
+    private static string FormatNumber(decimal value) => value.ToString("#,##0.##", IdFormat);
+
+    private static string FormatNumber(double value) => ((decimal)value).ToString("#,##0.##", IdFormat);
 
     private sealed class EditorModel
     {

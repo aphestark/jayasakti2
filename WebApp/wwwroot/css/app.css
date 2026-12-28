@@ -1258,3 +1258,23 @@ button, input, select, textarea {
 @media (max-width: 560px) {
     .omzet-summary { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ── Kartu Stok ──────────────────────────────────────────────────── */
+.ks-layout { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr); gap: 16px; align-items: start; }
+.ks-barang { position: sticky; top: 16px; }
+.ks-list-wrap { max-height: 62vh; overflow-y: auto; }
+.ks-table td, .ks-table th { padding: 7px 8px; }
+.ks-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ks-row { cursor: pointer; }
+.ks-row:hover { background: #F7FAFF; }
+.ks-row.is-selected { background: #EEF3FF; }
+.ks-row.is-selected td { color: var(--text); }
+.ks-kode { white-space: nowrap; font-weight: 600; color: var(--text); }
+.ks-nama { font-weight: 600; color: var(--text); }
+.ks-sisa { font-weight: 700; color: var(--text); }
+.ks-title-sub { font-weight: 500; color: var(--muted); font-size: 0.82rem; }
+@media (max-width: 1080px) {
+    .ks-layout { grid-template-columns: minmax(0, 1fr); }
+    .ks-barang { position: static; }
+    .ks-list-wrap { max-height: 340px; }
+}

@@ -28,7 +28,7 @@ public class KartuStokSaveResult
 /// </summary>
 public interface IKartuStokService
 {
-    Task<PagedResult<KartuStokDto>> BrowseAsync(string? search, int page, int pageSize);
+    Task<PagedResult<KartuStokDto>> BrowseAsync(string? search, int page, int pageSize, string? kode = null);
 
     Task<KartuStokDto?> GetByIdAsync(long id);
 
