@@ -90,6 +90,7 @@ builder.Services.AddScoped<IKartuStokService, KartuStokService>();
 builder.Services.AddScoped<IPembelianService, PembelianService>();
 builder.Services.AddScoped<IKartuHutangService, KartuHutangService>();
 builder.Services.AddScoped<ICustomerService, CustomerService>();
+builder.Services.AddScoped<IDashboardService, DashboardService>();
 // Cetak nota langsung ke printer default mesin Backend (Windows raw printing).
 builder.Services.AddSingleton<IReceiptPrinter, WindowsRawReceiptPrinter>();
 // Sesi login operator untuk WebApp (token opaque di IMemoryCache).
@@ -1393,6 +1394,20 @@ app.MapPost("/api/kartuhutang", async (
     return MapKartuHutangSaveResult(result);
 })
 .WithName("CreateKartuHutang");
+
+// ─── Dashboard Endpoint ───
+// Ringkasan beranda: KPI hari ini, tren 7 hari, metode bayar, produk
+// terlaris, transaksi terbaru, dan peringatan stok dari data sebenarnya.
+app.MapGet("/api/dashboard", async (
+    IDashboardService service,
+    ILogger<Program> logger) =>
+{
+    logger.LogDebug("GET /api/dashboard");
+
+    var summary = await service.GetSummaryAsync();
+    return Results.Ok(summary);
+})
+.WithName("GetDashboard");
 
 // ─── Customer Endpoints (CRUD) ───
 // CRUD master customer pada tabel customer. Mutasi wajib Bearer token sesi.

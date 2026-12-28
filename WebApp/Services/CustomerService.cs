@@ -34,6 +34,21 @@ public class CustomerService
             HttpMethod.Get, $"/api/customer?{string.Join('&', query)}");
     }
 
+    public Task<CustomerApiResult<CustomerDto>> GetByIdAsync(string idCustomer) =>
+        SendAsync<object, CustomerDto>(HttpMethod.Get,
+            $"/api/customer/{Uri.EscapeDataString(idCustomer)}");
+
+    public Task<CustomerApiResult<object>> CreateAsync(CustomerRequest request) =>
+        SendAsync<CustomerRequest, object>(HttpMethod.Post, "/api/customer", request);
+
+    public Task<CustomerApiResult<object>> UpdateAsync(string idCustomer, CustomerRequest request) =>
+        SendAsync<CustomerRequest, object>(HttpMethod.Put,
+            $"/api/customer/{Uri.EscapeDataString(idCustomer)}", request);
+
+    public Task<CustomerApiResult<object>> DeleteAsync(string idCustomer) =>
+        SendAsync<object, object>(HttpMethod.Delete,
+            $"/api/customer/{Uri.EscapeDataString(idCustomer)}");
+
     private async Task<CustomerApiResult<TResponse>> SendAsync<TRequest, TResponse>(
         HttpMethod method, string url, TRequest? body = default)
     {
@@ -48,6 +63,9 @@ public class CustomerService
 
             if (response.IsSuccessStatusCode)
             {
+                if (typeof(TResponse) == typeof(object))
+                    return new CustomerApiResult<TResponse> { Data = default };
+
                 var data = await response.Content.ReadFromJsonAsync<TResponse>();
                 return new CustomerApiResult<TResponse> { Data = data };
             }

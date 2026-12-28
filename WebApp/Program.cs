@@ -37,6 +37,7 @@ builder.Services.AddScoped<WebApp.Services.SupplierService>();
 builder.Services.AddScoped<WebApp.Services.OperatorService>();
 builder.Services.AddScoped<WebApp.Services.JenisBayarService>();
 builder.Services.AddScoped<WebApp.Services.CustomerService>();
+builder.Services.AddScoped<WebApp.Services.DashboardService>();
 builder.Services.AddScoped<WebApp.Services.KartuStokService>();
 builder.Services.AddScoped<WebApp.Services.PembelianService>();
 builder.Services.AddScoped<WebApp.Services.KartuHutangService>();

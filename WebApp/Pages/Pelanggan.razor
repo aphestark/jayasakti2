@@ -1,0 +1,155 @@
+@page "/pelanggan"
+@attribute [Authorize]
+@using WebApp.Pages
+@inject CustomerService Api
+@inject StoreSettings Store
+
+<PageTitle>Pelanggan · @Store.StoreName</PageTitle>
+
+<div class="mb-page">
+    <header class="page-header">
+        <div>
+            <h1 class="page-title">Pelanggan</h1>
+            <p class="page-subtitle">Master customer (tabel customer)</p>
+        </div>
+        <button type="button" class="btn btn-primary" @onclick="OpenCreate">+ Tambah Pelanggan</button>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_notice))
+    {
+        <div class="settings-alert @(_noticeIsError ? "is-error" : "is-success")" role="status">
+            @_notice
+        </div>
+    }
+
+    <div class="card mb-card">
+        @if (_loading)
+        {
+            <p class="mb-empty">Memuat data pelanggan…</p>
+        }
+        else if (_error != null)
+        {
+            <p class="mb-empty is-error">@_error</p>
+        }
+        else
+        {
+            <SfGrid @ref="_grid"
+                    TValue="CustomerDto"
+                    DataSource="_items"
+                    AllowPaging="true"
+                    AllowSorting="true"
+                    AllowFiltering="true"
+                    AllowSelection="true"
+                    AllowSearch="true"
+                    ShowColumnChooser="true"
+                    Toolbar="@(_toolbarItems)">
+                <SfSelectionSettings Type="SelectionType.Single" Mode="SelectionMode.Row" />
+                <SfSearchSettings Key="" />
+                <SfPageSettings PageSizes="@(new[] { "10", "20", "50", "100" })" PageSize="20" />
+                <SfFilterSettings Type="FilterType.Menu" />
+                <SfGridEvents TValue="CustomerDto" OnToolbarClick="OnToolbarClick" OnRowSelected="OnRowSelected" OnRowDeselected="OnRowDeselected" />
+                <GridColumns>
+                    <GridColumn Field="@nameof(CustomerDto.IdCustomer)" HeaderText="Kode" Width="150" IsPrimaryKey="true" />
+                    <GridColumn Field="@nameof(CustomerDto.Nama)" HeaderText="Nama Pelanggan" MinWidth="200" />
+                    <GridColumn Field="@nameof(CustomerDto.Telp)" HeaderText="Telepon" Width="150" />
+                    <GridColumn Field="@nameof(CustomerDto.Alamat)" HeaderText="Alamat" MinWidth="220" />
+                    <GridColumn Width="140" AllowSorting="false" AllowFiltering="false" AllowSearching="false" HeaderText="Aksi">
+                        <Template>
+                            @{
+                                var row = (context as CustomerDto);
+                                if (row != null)
+                                {
+                                    <div class="sp-actions">
+                                        <button type="button" class="mb-btn" @onclick="() => OpenEdit(row)">Ubah</button>
+                                        <button type="button" class="mb-btn mb-btn-danger" @onclick="() => AskDelete(row)">Hapus</button>
+                                    </div>
+                                }
+                            }
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+                <SfEmptyDataTemplate>
+                    <span>Belum ada pelanggan. Klik "Tambah Pelanggan" untuk menambah.</span>
+                </SfEmptyDataTemplate>
+            </SfGrid>
+            <p class="mb-page-info jb-count">Total @_items.Count pelanggan</p>
+        }
+    </div>
+</div>
+
+@if (_editor != null)
+{
+    <div class="mb-modal-backdrop" @onclick="CloseEditor">
+        <div class="mb-modal" @onclick:stopPropagation="true">
+            <header class="mb-modal-head">
+                <h2>@(_editor.IsEdit ? $"Ubah Pelanggan — {_editor.IdCustomer}" : "Tambah Pelanggan")</h2>
+                <button type="button" class="mb-btn mb-btn-close" @onclick="CloseEditor">✕</button>
+            </header>
+
+            @if (!string.IsNullOrEmpty(_editorError))
+            {
+                <div class="settings-alert is-error" role="status">@_editorError</div>
+            }
+
+            <div class="mb-form">
+                <div class="mb-form-grid">
+                    <label>
+                        Kode Pelanggan
+                        @if (_editor.IsEdit)
+                        {
+                            <input class="login-input" @bind="_editor.IdCustomer" disabled="true"
+                                   maxlength="50" />
+                        }
+                        else
+                        {
+                            <input class="login-input" value="Otomatis" disabled="true"
+                                   placeholder="Otomatis" />
+                            <small>Kode dibuat otomatis saat disimpan, mis. CS20260001.</small>
+                        }
+                    </label>
+                    <label>
+                        Nama Pelanggan *
+                        <input class="login-input" @bind="_editor.Nama" maxlength="255" />
+                    </label>
+                    <label>
+                        Telepon
+                        <input class="login-input" @bind="_editor.Telp" maxlength="255" />
+                    </label>
+                    <label class="sp-col-span">
+                        Alamat
+                        <input class="login-input" @bind="_editor.Alamat" maxlength="255" />
+                    </label>
+                </div>
+            </div>
+
+            <footer class="mb-modal-foot">
+                <button type="button" class="btn btn-outline" @onclick="CloseEditor">Batal</button>
+                <button type="button" class="btn btn-primary" disabled="@_saving" @onclick="SaveEditorAsync">
+                    @(_saving ? "Menyimpan…" : "Simpan")
+                </button>
+            </footer>
+        </div>
+    </div>
+}
+
+@if (_deleteTarget != null)
+{
+    <div class="mb-modal-backdrop" @onclick="CancelDelete">
+        <div class="mb-modal mb-modal-sm" @onclick:stopPropagation="true">
+            <h2>Hapus Pelanggan</h2>
+            <p>
+                Yakin hapus <strong>@_deleteTarget.Nama</strong> (@_deleteTarget.IdCustomer)?
+            </p>
+            @if (!string.IsNullOrEmpty(_deleteError))
+            {
+                <div class="settings-alert is-error" role="status">@_deleteError</div>
+            }
+            <footer class="mb-modal-foot">
+                <button type="button" class="btn btn-outline" @onclick="CancelDelete">Batal</button>
+                <button type="button" class="mb-btn mb-btn-danger-solid" disabled="@_deleting" @onclick="ConfirmDeleteAsync">
+                    @(_deleting ? "Menghapus…" : "Ya, Hapus")
+                </button>
+            </footer>
+        </div>
+    </div>
+}
