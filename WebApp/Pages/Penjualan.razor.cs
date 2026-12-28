@@ -2,6 +2,7 @@ using JayaSakti.Contracts;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
+using WebApp.Services;
 using System.Globalization;
 
 namespace WebApp.Pages;
@@ -9,6 +10,11 @@ namespace WebApp.Pages;
 public partial class Penjualan : IDisposable
 {
     [Inject] private AuthenticationStateProvider AuthStateProvider { get; set; } = default!;
+    [Inject] private NavigationManager Navigation { get; set; } = default!;
+
+    /// <summary>Diisi via query string ?invoice=... untuk masuk mode edit.</summary>
+    [SupplyParameterFromQuery(Name = "invoice")]
+    public string? Invoice { get; set; }
 
     private const int SearchDebounceMs = 350;
     private const int BarangPageSize = 24;
@@ -36,11 +42,18 @@ public partial class Penjualan : IDisposable
     private string _idCustomer = "RETAIL";
     private string _kodeSales = "COBA";
     private sbyte _jenisTran = 1;
+    private int? _jenisBayarId;
+    private List<JenisBayarDto> _jenisBayar = [];
     private decimal _diskon;
     private decimal _bayar;
     private bool _saving;
     private string? _notice;
     private bool _noticeIsError;
+
+    // ── Mode edit (dari History Penjualan) ──
+    private bool _isEdit;
+    private string _editInvoice = string.Empty;
+    private int _syntheticDetailId = -1;
 
     private decimal TotalNota => _cart.Sum(c => c.Jumlah);
     private decimal TotalGrand => Math.Max(0, TotalNota - _diskon);
@@ -49,13 +62,38 @@ public partial class Penjualan : IDisposable
     protected override async Task OnInitializedAsync()
     {
         await Store.EnsureInitializedAsync();
+        await LoadJenisBayarAsync();
         await LoadBarangAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var requested = Invoice?.Trim();
+        if (string.IsNullOrEmpty(requested))
+        {
+            // Navigasi ke /penjualan tanpa query = keluar dari mode edit.
+            if (_isEdit)
+                ResetNota(navigate: false);
+            return;
+        }
+
+        if (_isEdit && string.Equals(_editInvoice, requested, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        await LoadPenjualanUntukEditAsync(requested);
     }
 
     public void Dispose()
     {
         _disposed = true;
         CancelSearchDebounce();
+    }
+
+    private async Task LoadJenisBayarAsync()
+    {
+        var result = await JenisBayarApi.BrowseAsync(null, 1, 200);
+        if (result.Success && result.Data != null)
+            _jenisBayar = result.Data.Items;
     }
 
     // ── Memuat kartu barang ──────────────────────────────────────────
@@ -256,6 +294,104 @@ public partial class Penjualan : IDisposable
             _cart.RemoveAt(index);
     }
 
+    // ── Mode edit (dari History Penjualan) ──────────────────────────
+
+    private async Task LoadPenjualanUntukEditAsync(string invoice)
+    {
+        var result = await PenjualanApi.GetByInvoiceAsync(invoice);
+        if (_disposed) return;
+
+        if (!result.Success || result.Data == null)
+        {
+            ShowNotice(result.Error ?? $"Transaksi dengan invoice '{invoice}' tidak ditemukan.", error: true);
+            return;
+        }
+
+        var data = result.Data;
+        _isEdit = true;
+        _editInvoice = data.Invoice;
+        _invoice = data.Invoice;
+        _tglJual = data.TglJual;
+        _idCustomer = data.IdCustomer;
+        _kodeSales = data.KodeSales;
+        _jenisTran = data.JenisTran ?? 1;
+        _jenisBayarId = data.JenisBayar;
+        _diskon = data.DiskonNota ?? 0;
+        _bayar = data.Bayar ?? 0;
+
+        _cart.Clear();
+        foreach (var detail in data.Details.OrderBy(d => d.NoUrut ?? short.MaxValue))
+        {
+            if (string.IsNullOrWhiteSpace(detail.KodeBrg)) continue;
+            _cart.Add(await BuildCartItemAsync(detail));
+            if (_disposed) return;
+        }
+
+        ShowNotice($"Mode edit transaksi {data.Invoice}. Ubah data lalu klik Simpan Perubahan.", error: false);
+    }
+
+    private async Task<CartItem> BuildCartItemAsync(PenjualanDetailDto d)
+    {
+        var kode = d.KodeBrg.Trim();
+        BarangSearchResult? barang = null;
+
+        var masterResult = await MasterBarangApi.GetByKodeAsync(kode);
+        if (masterResult.Success && masterResult.Data != null)
+        {
+            var m = masterResult.Data;
+            barang = new BarangSearchResult
+            {
+                KodeBrg = m.KodeBrg,
+                NamaBrg = m.NamaBrg,
+                Ukuran = m.Ukuran,
+                Merk = m.Merk,
+                Kelompok = m.Kelompok,
+                Supplier = m.Supplier,
+                Stok = m.Stok,
+                Catatan = m.Catatan,
+                Foto = m.Foto,
+                Details = m.Details.ToList()
+            };
+        }
+
+        barang ??= new BarangSearchResult { KodeBrg = kode, NamaBrg = kode, Details = [] };
+
+        var satuan = d.Satuan?.Trim() ?? string.Empty;
+        var match = barang.Details.FirstOrDefault(x =>
+                string.Equals(x.Satuan, satuan, StringComparison.OrdinalIgnoreCase))
+            ?? barang.Details.FirstOrDefault();
+
+        // Nilai satuan/isi satuan mengikuti nota tersimpan supaya perhitungan
+        // stok (qty x isi satuan) tidak berubah bila master barang sudah diubah.
+        var detail = new BarangDetailDto
+        {
+            Id = match?.Id ?? _syntheticDetailId--,
+            Satuan = satuan.Length > 0 ? satuan : match?.Satuan ?? string.Empty,
+            IsiSatuan = d.IsiSatuan ?? match?.IsiSatuan,
+            SatuanDasar = match?.SatuanDasar,
+            Hpp = match?.Hpp,
+            Harga = d.Harga ?? match?.Harga,
+            Harga2 = match?.Harga2,
+            Harga3 = match?.Harga3,
+            PakaiHargaQty = match?.PakaiHargaQty,
+            HargaQty = match?.HargaQty ?? []
+        };
+
+        if (!barang.Details.Any(x => x.Id == detail.Id))
+            barang.Details.Add(detail);
+
+        return new CartItem
+        {
+            Barang = barang,
+            Detail = detail,
+            KodeBrg = kode,
+            NamaBrg = barang.NamaBrg,
+            Qty = d.Qty ?? 0,
+            Harga = d.Harga ?? 0,
+            Hpp = d.Hpp ?? 0
+        };
+    }
+
     // ── Simpan transaksi ─────────────────────────────────────────────
 
     private async Task SaveAsync()
@@ -284,6 +420,7 @@ public partial class Penjualan : IDisposable
             TotalHpp = _cart.Sum(c => (decimal)(c.Qty) * c.Hpp),
             Bayar = _bayar,
             JenisTran = _jenisTran,
+            JenisBayar = _jenisBayarId,
             StatusLunas = _bayar >= TotalGrand ? (sbyte)1 : (sbyte)0,
             StatusData = 1,
             Details = _cart.Select(c => new CreatePenjualanDetailRequest
@@ -301,16 +438,29 @@ public partial class Penjualan : IDisposable
         _saving = true;
         try
         {
-            var result = await PenjualanApi.CreateAsync(request);
+            PenjualanApiResult<PenjualanResult> result;
+            if (_isEdit)
+                result = await PenjualanApi.UpdateAsync(_editInvoice, request);
+            else
+                result = await PenjualanApi.CreateAsync(request);
+
             if (!result.Success)
             {
                 ShowNotice(result.Error ?? "Gagal menyimpan transaksi.", error: true);
                 return;
             }
 
-            var savedInvoice = result.Data?.Invoice ?? request.Invoice;
+            var savedInvoice = result.Data?.Invoice ?? (_isEdit ? _editInvoice : request.Invoice);
+            if (_isEdit)
+            {
+                _notice = $"Transaksi {savedInvoice} berhasil diubah.";
+                _noticeIsError = false;
+                Navigation.NavigateTo("/penjualan/history");
+                return;
+            }
+
             ShowNotice($"Transaksi {savedInvoice} tersimpan.", error: false);
-            ResetNota();
+            ResetNota(navigate: false);
         }
         finally
         {
@@ -320,11 +470,23 @@ public partial class Penjualan : IDisposable
 
     private void ResetNota()
     {
+        ResetNota(navigate: true);
+    }
+
+    private void ResetNota(bool navigate)
+    {
         _cart.Clear();
         _invoice = GenerateInvoice();
         _tglJual = DateTime.Today;
         _diskon = 0;
         _bayar = 0;
+
+        var wasEdit = _isEdit;
+        _isEdit = false;
+        _editInvoice = string.Empty;
+
+        if (wasEdit && navigate)
+            Navigation.NavigateTo("/penjualan");
     }
 
     private void ShowNotice(string message, bool error)

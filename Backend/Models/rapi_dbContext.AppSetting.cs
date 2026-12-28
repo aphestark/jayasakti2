@@ -49,6 +49,18 @@ public partial class rapi_dbContext
         // Pemetaan tabel nota baru ada di file terpisah:
         // rapi_dbContext.Nota.cs (nota_retail, nota_grosir, nota_detail).
         OnModelCreatingNota(modelBuilder);
+
+        // Pemetaan master jenis bayar ada di file terpisah:
+        // rapi_dbContext.JenisBayar.cs (rapi_jenisbayar).
+        OnModelCreatingJenisBayar(modelBuilder);
+
+        // Pemetaan kartu stok ada di file terpisah:
+        // rapi_dbContext.KartuStok.cs (kartustok).
+        OnModelCreatingKartuStok(modelBuilder);
+
+        // Pemetaan pembelian ada di file terpisah:
+        // rapi_dbContext.Pembelian.cs (tb_beli, tb_detail_beli).
+        OnModelCreatingPembelian(modelBuilder);
     }
 
     /// <summary>
@@ -65,4 +77,19 @@ public partial class rapi_dbContext
     /// Implementasi ada di rapi_dbContext.Nota.cs.
     /// </summary>
     partial void OnModelCreatingNota(ModelBuilder modelBuilder);
+
+    /// <summary>
+    /// Implementasi ada di rapi_dbContext.JenisBayar.cs.
+    /// </summary>
+    partial void OnModelCreatingJenisBayar(ModelBuilder modelBuilder);
+
+    /// <summary>
+    /// Implementasi ada di rapi_dbContext.KartuStok.cs.
+    /// </summary>
+    partial void OnModelCreatingKartuStok(ModelBuilder modelBuilder);
+
+    /// <summary>
+    /// Implementasi ada di rapi_dbContext.Pembelian.cs.
+    /// </summary>
+    partial void OnModelCreatingPembelian(ModelBuilder modelBuilder);
 }

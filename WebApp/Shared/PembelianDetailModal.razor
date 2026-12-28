@@ -1,0 +1,88 @@
+@using System.Globalization
+
+@if (Detail != null)
+{
+    <div class="mb-modal-backdrop" @onclick="CloseAsync">
+        <div class="mb-modal mb-modal-xl" @onclick:stopPropagation="true">
+            <header class="mb-modal-head">
+                <h2>Detail Pembelian — @Detail.NoTran</h2>
+                <button type="button" class="mb-btn mb-btn-close" @onclick="CloseAsync">✕</button>
+            </header>
+
+            <dl class="pj-totals pb-detail-head">
+                <div><dt>Tanggal</dt><dd>@(Detail.Tgl?.ToString("dd-MM-yyyy HH:mm") ?? "—")</dd></div>
+                <div><dt>Supplier</dt><dd>@(string.IsNullOrEmpty(Detail.NamaSupplier) ? (Detail.KdSupplier == "" ? "—" : Detail.KdSupplier) : $"{Detail.KdSupplier} — {Detail.NamaSupplier}")</dd></div>
+                <div><dt>No Bukti</dt><dd>@(string.IsNullOrEmpty(Detail.NoBukti) ? "—" : Detail.NoBukti)</dd></div>
+                <div><dt>Jumlah</dt><dd>@FormatRupiah(Detail.Jumlah)</dd></div>
+                <div><dt>Potongan Harga Beli</dt><dd>@FormatRupiah(Detail.PotonganHargaBeli)</dd></div>
+                <div><dt>Potongan Tambahan</dt><dd>@FormatRupiah(Detail.PotonganTambahan)</dd></div>
+                <div><dt>Nilai Netto</dt><dd>@FormatRupiah(Detail.NilaiNetto)</dd></div>
+                <div><dt>Total Biaya</dt><dd>@FormatRupiah(Detail.TotalBiaya)</dd></div>
+                <div><dt>PPN Masukan</dt><dd>@FormatRupiah(Detail.PpnMasukan)</dd></div>
+                <div><dt>Total Beli</dt><dd>@FormatRupiah(Detail.TotalBeli)</dd></div>
+                <div><dt>Retur</dt><dd>@FormatRupiah(Detail.Retur)</dd></div>
+                <div><dt>Sudah Bayar</dt><dd>@FormatRupiah(Detail.SudahBayar)</dd></div>
+                <div><dt>Sisa Hutang</dt><dd>@FormatRupiah(Detail.SisaHutang)</dd></div>
+                <div><dt>TOP / Jatuh Tempo</dt><dd>@(Detail.Top?.ToString() ?? "—") hari / @(Detail.TglJatuhTempo?.ToString("dd-MM-yyyy") ?? "—")</dd></div>
+            </dl>
+
+            <div class="pj-table-wrap">
+                <table class="pj-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Barang</th>
+                            <th>Satuan</th>
+                            <th>Qty</th>
+                            <th>Harga Beli</th>
+                            <th>Potongan</th>
+                            <th>Jumlah Beli</th>
+                            <th>Harga Jual</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var d in Detail.Details)
+                        {
+                            <tr>
+                                <td>@d.Urut</td>
+                                <td>
+                                    <span class="pj-item-nama">@(string.IsNullOrEmpty(d.NamaBrg) ? d.KodeBrg : d.NamaBrg)</span>
+                                    <span class="mb-code">@d.KodeBrg</span>
+                                </td>
+                                <td>@d.Satuan</td>
+                                <td>@FormatNumber(d.Qty)</td>
+                                <td>@FormatRupiah(d.HargaBeli)</td>
+                                <td>@FormatRupiah(d.Potongan)</td>
+                                <td class="pj-jumlah">@FormatRupiah(d.JumlahHargaBeli)</td>
+                                <td>@FormatRupiah(d.HargaJual)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <footer class="mb-modal-foot">
+                <button type="button" class="btn btn-outline" @onclick="CloseAsync">Tutup</button>
+            </footer>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public PembelianDto? Detail { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private static readonly NumberFormatInfo IdFormat = new()
+    {
+        NumberGroupSeparator = ".",
+        NumberDecimalSeparator = ","
+    };
+
+    private Task CloseAsync() => OnClose.InvokeAsync();
+
+    private static string FormatRupiah(decimal? value) =>
+        value == null ? "—" : "Rp " + value.Value.ToString("#,##0.##", IdFormat);
+
+    private static string FormatNumber(double? value) =>
+        value == null ? "—" : value.Value.ToString("#,##0.##", IdFormat);
+}

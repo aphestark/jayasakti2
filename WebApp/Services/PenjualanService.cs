@@ -11,7 +11,8 @@ public class PenjualanApiResult<T>
 }
 
 /// <summary>
-/// Client API penjualan untuk WebApp (simpan transaksi baru).
+/// Client API penjualan untuk WebApp (simpan, ubah, browse, dan ambil per
+/// invoice). Mutasi (POST/PUT) ditolak backend bila cookie sesi tidak valid.
 /// </summary>
 public class PenjualanService
 {
@@ -22,35 +23,50 @@ public class PenjualanService
         _http = api.Http;
     }
 
-    public async Task<PenjualanApiResult<PenjualanResult>> CreateAsync(CreatePenjualanRequest request)
+    public Task<PenjualanApiResult<PagedResult<PenjualanResult>>> BrowseAsync(int page, int pageSize) =>
+        SendAsync<object, PagedResult<PenjualanResult>>(HttpMethod.Get,
+            $"/api/penjualan?page={page}&pageSize={pageSize}");
+
+    public Task<PenjualanApiResult<PenjualanResult>> GetByInvoiceAsync(string invoice) =>
+        SendAsync<object, PenjualanResult>(HttpMethod.Get,
+            $"/api/penjualan/{Uri.EscapeDataString(invoice)}");
+
+    public Task<PenjualanApiResult<PenjualanResult>> CreateAsync(CreatePenjualanRequest request) =>
+        SendAsync<CreatePenjualanRequest, PenjualanResult>(HttpMethod.Post, "/api/penjualan", request);
+
+    public Task<PenjualanApiResult<PenjualanResult>> UpdateAsync(string invoice, CreatePenjualanRequest request) =>
+        SendAsync<CreatePenjualanRequest, PenjualanResult>(HttpMethod.Put,
+            $"/api/penjualan/{Uri.EscapeDataString(invoice)}", request);
+
+    private async Task<PenjualanApiResult<TResponse>> SendAsync<TRequest, TResponse>(
+        HttpMethod method, string url, TRequest? body = default)
     {
         try
         {
-            using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "/api/penjualan")
-            {
-                Content = JsonContent.Create(request)
-            };
+            using var httpRequest = new HttpRequestMessage(method, url);
+            if (body != null)
+                httpRequest.Content = JsonContent.Create(body);
 
             var response = await _http.SendAsync(httpRequest);
             if (response.IsSuccessStatusCode)
             {
-                var data = await response.Content.ReadFromJsonAsync<PenjualanResult>();
-                return new PenjualanApiResult<PenjualanResult> { Data = data };
+                var data = await response.Content.ReadFromJsonAsync<TResponse>();
+                return new PenjualanApiResult<TResponse> { Data = data };
             }
 
-            return new PenjualanApiResult<PenjualanResult> { Error = await ReadErrorAsync(response) };
+            return new PenjualanApiResult<TResponse> { Error = await ReadErrorAsync(response) };
         }
         catch (HttpRequestException)
         {
-            return new PenjualanApiResult<PenjualanResult> { Error = "Tidak dapat terhubung ke server. Pastikan Backend berjalan." };
+            return new PenjualanApiResult<TResponse> { Error = "Tidak dapat terhubung ke server. Pastikan Backend berjalan." };
         }
         catch (TaskCanceledException)
         {
-            return new PenjualanApiResult<PenjualanResult> { Error = "Koneksi ke server timeout. Coba lagi." };
+            return new PenjualanApiResult<TResponse> { Error = "Koneksi ke server timeout. Coba lagi." };
         }
         catch (Exception ex)
         {
-            return new PenjualanApiResult<PenjualanResult> { Error = $"Terjadi kesalahan: {ex.Message}" };
+            return new PenjualanApiResult<TResponse> { Error = $"Terjadi kesalahan: {ex.Message}" };
         }
     }
 
@@ -70,7 +86,13 @@ public class PenjualanService
             // body bukan JSON: fallback di bawah
         }
 
-        return "Gagal menyimpan transaksi. Coba lagi.";
+        return response.StatusCode switch
+        {
+            System.Net.HttpStatusCode.NotFound => "Data tidak ditemukan.",
+            System.Net.HttpStatusCode.Conflict => "Data bentrok dengan data lain.",
+            System.Net.HttpStatusCode.BadRequest => "Data tidak valid.",
+            _ => "Gagal menyimpan transaksi. Coba lagi."
+        };
     }
 
     private class ErrorResponse

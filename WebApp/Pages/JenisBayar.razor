@@ -1,0 +1,169 @@
+@page "/jenis-bayar"
+@attribute [Authorize]
+@using WebApp.Pages
+@inject JenisBayarService Api
+@inject StoreSettings Store
+
+<PageTitle>Jenis Bayar · @Store.StoreName</PageTitle>
+
+<div class="mb-page">
+    <header class="page-header">
+        <div>
+            <h1 class="page-title">Jenis Bayar</h1>
+            <p class="page-subtitle">Master metode pembayaran (tabel jenis_bayar)</p>
+        </div>
+        <button type="button" class="btn btn-primary" @onclick="OpenCreate">+ Tambah Jenis Bayar</button>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_notice))
+    {
+        <div class="settings-alert @(_noticeIsError ? "is-error" : "is-success")" role="status">
+            @_notice
+        </div>
+    }
+
+    <div class="card mb-card">
+        @if (_loading)
+        {
+            <p class="mb-empty">Memuat data jenis bayar…</p>
+        }
+        else if (_error != null)
+        {
+            <p class="mb-empty is-error">@_error</p>
+        }
+        else
+        {
+            <SfGrid @ref="_grid"
+                    TValue="JenisBayarDto"
+                    DataSource="_items"
+                    AllowPaging="true"
+                    AllowSorting="true"
+                    AllowFiltering="true"
+                    AllowSelection="true"
+                    AllowSearch="true"
+                    ShowColumnChooser="true"
+                    Toolbar="@(_toolbarItems)">
+                <SfSelectionSettings Type="SelectionType.Single" Mode="SelectionMode.Row" />
+                <SfSearchSettings Key="" />
+                <SfPageSettings PageSizes="@(new[] { "10", "20", "50", "100" })" PageSize="20" />
+                <SfFilterSettings Type="FilterType.Menu" />
+                <SfGridEvents TValue="JenisBayarDto" OnToolbarClick="OnToolbarClick" OnRowSelected="OnRowSelected" OnRowDeselected="OnRowDeselected" />
+                <GridColumns>
+                    <GridColumn Field="@nameof(JenisBayarDto.Id)" HeaderText="ID" Width="70" IsPrimaryKey="true" />
+                    <GridColumn Field="@nameof(JenisBayarDto.Photo)" HeaderText="Foto" Width="100" AllowSorting="false" AllowFiltering="false" AllowSearching="false">
+                        <Template>
+                            @{
+                                var row = (context as JenisBayarDto);
+                                if (row != null && !string.IsNullOrWhiteSpace(row.Photo))
+                                {
+                                    <img class="jb-photo" src="@GetPhotoSrc(row.Photo)" alt="Foto @row.Nama" />
+                                }
+                                else
+                                {
+                                    <span class="sp-chip-hidden">—</span>
+                                }
+                            }
+                        </Template>
+                    </GridColumn>
+                    <GridColumn Field="@nameof(JenisBayarDto.Nama)" HeaderText="Nama" MinWidth="200" />
+                    <GridColumn Field="@nameof(JenisBayarDto.CreateTime)" HeaderText="Dibuat" Width="180" Format="dd-MM-yyyy HH:mm" />
+                    <GridColumn Width="140" AllowSorting="false" AllowFiltering="false" AllowSearching="false" HeaderText="Aksi">
+                        <Template>
+                            @{
+                                var row = (context as JenisBayarDto);
+                                if (row != null)
+                                {
+                                    <div class="sp-actions">
+                                        <button type="button" class="mb-btn" @onclick="() => OpenEdit(row)">Ubah</button>
+                                        <button type="button" class="mb-btn mb-btn-danger" @onclick="() => AskDelete(row)">Hapus</button>
+                                    </div>
+                                }
+                            }
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+                <SfEmptyDataTemplate>
+                    <span>@(string.IsNullOrWhiteSpace(_search) ? "Belum ada jenis bayar. Klik \"Tambah Jenis Bayar\" untuk menambah." : "Tidak ada jenis bayar yang cocok dengan pencarian.")</span>
+                </SfEmptyDataTemplate>
+            </SfGrid>
+            <p class="mb-page-info jb-count">Total @_items.Count jenis bayar</p>
+        }
+    </div>
+</div>
+
+@if (_editor != null)
+{
+    <div class="mb-modal-backdrop" @onclick="CloseEditor">
+        <div class="mb-modal" @onclick:stopPropagation="true">
+            <header class="mb-modal-head">
+                <h2>@(_editor.IsEdit ? $"Ubah Jenis Bayar — {_editor.Nama}" : "Tambah Jenis Bayar")</h2>
+                <button type="button" class="mb-btn mb-btn-close" @onclick="CloseEditor">✕</button>
+            </header>
+
+            @if (!string.IsNullOrEmpty(_editorError))
+            {
+                <div class="settings-alert is-error" role="status">@_editorError</div>
+            }
+
+            <div class="mb-form">
+                <div class="mb-form-grid">
+                    <label class="sp-col-span">
+                        Nama *
+                        <input class="login-input" @bind="_editor.Nama" maxlength="255" placeholder="mis. Cash, Qris BCA" />
+                    </label>
+                </div>
+
+                <div class="mb-photo-editor">
+                    <label for="jenisbayar-photo">Foto (opsional)</label>
+                    <InputFile id="jenisbayar-photo" class="login-input" accept="image/*" OnChange="OnPhotoSelectedAsync" />
+                    @if (!string.IsNullOrWhiteSpace(_editor.Photo))
+                    {
+                        <div class="mb-photo-preview-wrap">
+                            <img class="mb-photo-preview" src="@GetPhotoSrc(_editor.Photo)" alt="Preview foto jenis bayar" />
+                            <button type="button" class="mb-btn mb-btn-danger" @onclick="RemovePhoto">Hapus foto</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="mb-photo-preview-wrap">
+                            <span class="mb-meta">Belum ada foto</span>
+                        </div>
+                    }
+                    @if (!string.IsNullOrEmpty(_photoError))
+                    {
+                        <span class="mb-photo-error">@_photoError</span>
+                    }
+                </div>
+            </div>
+
+            <footer class="mb-modal-foot">
+                <button type="button" class="btn btn-outline" @onclick="CloseEditor">Batal</button>
+                <button type="button" class="btn btn-primary" disabled="@_saving" @onclick="SaveEditorAsync">
+                    @(_saving ? "Menyimpan…" : "Simpan")
+                </button>
+            </footer>
+        </div>
+    </div>
+}
+
+@if (_deleteTarget != null)
+{
+    <div class="mb-modal-backdrop" @onclick="CancelDelete">
+        <div class="mb-modal mb-modal-sm" @onclick:stopPropagation="true">
+            <h2>Hapus Jenis Bayar</h2>
+            <p>
+                Yakin hapus <strong>@_deleteTarget.Nama</strong>?
+            </p>
+            @if (!string.IsNullOrEmpty(_deleteError))
+            {
+                <div class="settings-alert is-error" role="status">@_deleteError</div>
+            }
+            <footer class="mb-modal-foot">
+                <button type="button" class="btn btn-outline" @onclick="CancelDelete">Batal</button>
+                <button type="button" class="mb-btn mb-btn-danger-solid" disabled="@_deleting" @onclick="ConfirmDeleteAsync">
+                    @(_deleting ? "Menghapus…" : "Ya, Hapus")
+                </button>
+            </footer>
+        </div>
+    </div>
+}

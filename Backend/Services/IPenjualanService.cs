@@ -2,8 +2,37 @@
 
 namespace Backend.Services;
 
+public enum PenjualanSaveStatus
+{
+    Ok,
+    NotFound,
+    Conflict,
+    ValidationFailed,
+    Failed
+}
+
+public class PenjualanSaveResult
+{
+    public PenjualanSaveStatus Status { get; init; }
+    public string Error { get; init; } = string.Empty;
+    public PenjualanResult? Data { get; init; }
+
+    public static PenjualanSaveResult Ok(PenjualanResult? data = null) =>
+        new() { Status = PenjualanSaveStatus.Ok, Data = data };
+    public static PenjualanSaveResult NotFound(string error) =>
+        new() { Status = PenjualanSaveStatus.NotFound, Error = error };
+    public static PenjualanSaveResult Conflict(string error) =>
+        new() { Status = PenjualanSaveStatus.Conflict, Error = error };
+    public static PenjualanSaveResult Validation(string error) =>
+        new() { Status = PenjualanSaveStatus.ValidationFailed, Error = error };
+    public static PenjualanSaveResult Failed(string error) =>
+        new() { Status = PenjualanSaveStatus.Failed, Error = error };
+}
+
 /// <summary>
-/// Service interface untuk transaksi penjualan (rapi_notag + rapi_notag_detail)
+/// Service interface untuk transaksi penjualan (tabel nota_retail + nota_detail).
+/// Simpan penjualan mengurangi stok barang di rapi_brg dan mencatat mutasi
+/// keluar di kartustok sebesar qty dalam satuan terkecil (qty x isi_satuan).
 /// </summary>
 public interface IPenjualanService
 {
@@ -20,5 +49,11 @@ public interface IPenjualanService
     /// <summary>
     /// Membuat transaksi penjualan baru (header + details)
     /// </summary>
-    Task<PenjualanResult> CreateAsync(CreatePenjualanRequest request);
+    Task<PenjualanSaveResult> CreateAsync(CreatePenjualanRequest request);
+
+    /// <summary>
+    /// Ubah header + detail penjualan. Stok rapi_brg dan kartustok disesuaikan
+    /// sebesar selisih qty keluar dalam satuan terkecil (data lama vs baru).
+    /// </summary>
+    Task<PenjualanSaveResult> UpdateAsync(string invoice, CreatePenjualanRequest request);
 }

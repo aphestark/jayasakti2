@@ -7,6 +7,9 @@ using WebApp.Services;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.Services.AddSyncfusionBlazor();
+
+Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense("Ngo9BigBOggjHTQxAR8/V1JCaF5cX2tCd1p/TH5YfUNzdUVEY1ZUTXxaS1ZhSXxVd0dhW39bdXNRRmVbWEV9XEQ=");
+
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
@@ -31,6 +34,9 @@ builder.Services.AddScoped<WebApp.Services.BarangService>();
 builder.Services.AddScoped<WebApp.Services.PenjualanService>();
 builder.Services.AddScoped<WebApp.Services.SupplierService>();
 builder.Services.AddScoped<WebApp.Services.OperatorService>();
+builder.Services.AddScoped<WebApp.Services.JenisBayarService>();
+builder.Services.AddScoped<WebApp.Services.KartuStokService>();
+builder.Services.AddScoped<WebApp.Services.PembelianService>();
 builder.Services.AddScoped<AuthenticationStateProvider, TokenAuthenticationStateProvider>();
 
 // Identitas toko/aplikasi (nama toko bisa diubah dari halaman Pengaturan).

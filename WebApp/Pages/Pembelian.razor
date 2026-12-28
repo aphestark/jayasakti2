@@ -1,0 +1,90 @@
+@page "/pembelian"
+@attribute [Authorize]
+@using WebApp.Pages
+@inject PembelianService PembelianApi
+@inject StoreSettings Store
+
+<PageTitle>Transaksi Pembelian · @Store.StoreName</PageTitle>
+
+<div class="mb-page">
+    <header class="page-header">
+        <div>
+            <h1 class="page-title">Transaksi Pembelian</h1>
+            <p class="page-subtitle">Catat pembelian barang (tb_beli &amp; tb_detail_beli) · stok barang bertambah otomatis</p>
+        </div>
+        <button type="button" class="btn btn-primary" @onclick="OpenCreate">+ Tambah Pembelian</button>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_notice))
+    {
+        <div class="settings-alert @(_noticeIsError ? "is-error" : "is-success")" role="status">
+            @_notice
+        </div>
+    }
+
+    <div class="card mb-card">
+        @if (_loading)
+        {
+            <p class="mb-empty">Memuat data pembelian…</p>
+        }
+        else if (_error != null)
+        {
+            <p class="mb-empty is-error">@_error</p>
+        }
+        else
+        {
+            <SfGrid @ref="_grid"
+                    TValue="PembelianDto"
+                    DataSource="_items"
+                    AllowPaging="true"
+                    AllowSorting="true"
+                    AllowFiltering="true"
+                    AllowSelection="true"
+                    AllowSearch="true"
+                    ShowColumnChooser="true"
+                    Toolbar="@(_toolbarItems)">
+                <SfSelectionSettings Type="SelectionType.Single" Mode="SelectionMode.Row" />
+                <SfSearchSettings Key="" />
+                <SfPageSettings PageSizes="@(new[] { "10", "20", "50", "100" })" PageSize="20" />
+                <SfFilterSettings Type="FilterType.Menu" />
+                <SfGridEvents TValue="PembelianDto" OnToolbarClick="OnToolbarClick" />
+                <GridColumns>
+                    <GridColumn Field="@nameof(PembelianDto.NoTran)" HeaderText="No Transaksi" Width="170" IsPrimaryKey="true" />
+                    <GridColumn Field="@nameof(PembelianDto.Tgl)" HeaderText="Tanggal" Width="160" Format="dd-MM-yyyy HH:mm" />
+                    <GridColumn Field="@nameof(PembelianDto.KdSupplier)" HeaderText="Supplier" Width="150" />
+                    <GridColumn Field="@nameof(PembelianDto.NoBukti)" HeaderText="No Bukti" Width="140" />
+                    <GridColumn Field="@nameof(PembelianDto.Jumlah)" HeaderText="Jumlah" Width="130" Format="N2" TextAlign="TextAlign.Right" />
+                    <GridColumn Field="@nameof(PembelianDto.TotalBeli)" HeaderText="Total Beli" Width="130" Format="N2" TextAlign="TextAlign.Right" />
+                    <GridColumn Field="@nameof(PembelianDto.SisaHutang)" HeaderText="Sisa Hutang" Width="130" Format="N2" TextAlign="TextAlign.Right" />
+                    <GridColumn Width="110" AllowSorting="false" AllowFiltering="false" AllowSearching="false" HeaderText="Aksi">
+                        <Template>
+                            @{
+                                var row = (context as PembelianDto);
+                                if (row != null)
+                                {
+                                    <div class="sp-actions">
+                                        <button type="button" class="mb-btn" @onclick="() => OpenDetailAsync(row)">Detail</button>
+                                    </div>
+                                }
+                            }
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+                <SfEmptyDataTemplate>
+                    <span>Belum ada transaksi pembelian. Klik "Tambah Pembelian" untuk mencatat.</span>
+                </SfEmptyDataTemplate>
+            </SfGrid>
+            <p class="mb-page-info jb-count">Total @_items.Count transaksi</p>
+        }
+    </div>
+</div>
+
+@if (_editorOpen)
+{
+    <PembelianEditor OnClose="CloseEditor" OnSaved="OnEditorSaved" />
+}
+
+@if (_detail != null)
+{
+    <PembelianDetailModal Detail="_detail" OnClose="CloseDetail" />
+}

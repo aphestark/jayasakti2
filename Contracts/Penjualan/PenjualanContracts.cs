@@ -35,6 +35,7 @@ public class PenjualanResult
     public decimal? TotalHpp { get; set; }
     public decimal? Bayar { get; set; }
     public sbyte? JenisTran { get; set; }
+    public int? JenisBayar { get; set; }
     public sbyte? StatusLunas { get; set; }
     public sbyte? StatusData { get; set; }
     public DateTime? TglBayar { get; set; }
@@ -58,6 +59,7 @@ public class CreatePenjualanRequest
     public decimal? TotalHpp { get; set; }
     public decimal? Bayar { get; set; }
     public sbyte? JenisTran { get; set; }
+    public int? JenisBayar { get; set; }
     public sbyte? StatusLunas { get; set; }
     public sbyte? StatusData { get; set; }
     public DateTime? TglBayar { get; set; }

@@ -1,16 +1,22 @@
 @page "/penjualan"
 @attribute [Authorize]
 @inject BarangService BarangApi
+@inject MasterBarangService MasterBarangApi
 @inject PenjualanService PenjualanApi
+@inject JenisBayarService JenisBayarApi
 @inject StoreSettings Store
 
-<PageTitle>Penjualan · @Store.StoreName</PageTitle>
+<PageTitle>@(_isEdit ? "Ubah Penjualan" : "Penjualan") · @Store.StoreName</PageTitle>
 
 <div class="pj-page">
     <header class="page-header">
         <div>
-            <h1 class="page-title">Penjualan</h1>
-            <p class="page-subtitle">Buat nota baru: pilih barang di kanan, isi item &amp; bayar di kiri</p>
+            <h1 class="page-title">@(_isEdit ? "Ubah Penjualan" : "Penjualan")</h1>
+            <p class="page-subtitle">
+                @(_isEdit
+                    ? "Edit nota penjualan yang sudah ada: stok &amp; kartu stok ikut disesuaikan"
+                    : "Buat nota baru: pilih barang di kanan, isi item & bayar di kiri")
+            </p>
         </div>
     </header>
 
@@ -26,7 +32,7 @@
 
             <div class="pj-form-grid">
                 <label>No. Invoice *
-                    <input class="login-input" @bind="_invoice" maxlength="40" />
+                    <input class="login-input" @bind="_invoice" maxlength="40" disabled="@_isEdit" />
                 </label>
                 <label>Tgl. Jual
                     <input type="date" class="login-input" @bind="_tglJual" />
@@ -41,6 +47,15 @@
                     <select class="login-input" @bind="_jenisTran">
                         <option value="1">Cash (1)</option>
                         <option value="2">Tempo / Kredit (2)</option>
+                    </select>
+                </label>
+                <label>Jenis Bayar
+                    <select class="login-input" @bind="_jenisBayarId">
+                        <option value="">Pilih jenis bayar</option>
+                        @foreach (var jenis in _jenisBayar)
+                        {
+                            <option value="@jenis.Id">@jenis.Nama</option>
+                        }
                     </select>
                 </label>
             </div>
@@ -122,9 +137,11 @@
             </dl>
 
             <div class="pj-actions">
-                <button type="button" class="btn btn-secondary" @onclick="ResetNota">Nota Baru</button>
+                <button type="button" class="btn btn-secondary" @onclick="ResetNota">
+                    @(_isEdit ? "Batal Edit" : "Nota Baru")
+                </button>
                 <button type="button" class="btn btn-primary" disabled="@(_saving || _cart.Count == 0)" @onclick="SaveAsync">
-                    @(_saving ? "Menyimpan…" : "Simpan Transaksi")
+                    @(_saving ? "Menyimpan..." : (_isEdit ? "Simpan Perubahan" : "Simpan Transaksi"))
                 </button>
             </div>
         </section>

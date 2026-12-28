@@ -95,6 +95,27 @@ button, input, select, textarea {
     font-weight: 600;
 }
 
+.nav-item.nav-sub {
+    margin-left: 18px;
+    padding-left: 20px;
+    font-size: 0.82rem;
+    border-left: 2px solid rgba(255, 255, 255, 0.12);
+    border-radius: 0 9px 9px 0;
+}
+
+.jb-count {
+    padding-top: 10px;
+}
+
+.jb-photo {
+    width: 56px;
+    height: 40px;
+    object-fit: contain;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #F3F6FA;
+}
+
 .main-content {
     flex: 1;
     min-width: 0;
@@ -1149,6 +1170,13 @@ button, input, select, textarea {
 @media (max-width: 560px) {
     .pj-form-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ── Pembelian ───────────────────────────────────────────────────── */
+.mb-modal-xl { width: min(1180px, 100%); }
+.pb-search-results { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: #FAFBFD; max-height: 260px; overflow-y: auto; }
+.pb-search-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 8px; background: #fff; border: 1px solid #EEF1F5; }
+.pb-detail-head { grid-template-columns: repeat(2, minmax(0, 1fr)); display: grid; margin-bottom: 14px; }
+@media (max-width: 720px) { .pb-detail-head { grid-template-columns: minmax(0, 1fr); } }
 
 /* ── Sidebar toggle (persempit / lebarkan) ───────────────────────── */
 .sidebar { transition: width 0.2s ease, padding 0.2s ease; }

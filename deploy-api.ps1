@@ -22,7 +22,19 @@ param(
     [string]$Configuration = 'Release',
     [string]$RemoteDir = '/opt/jayasakti/api',
     [int]$HostPort = 5100,
-    [int]$ContainerPort = 8080
+    [int]$ContainerPort = 8080,
+    # Aspire dashboard standalone (deploy-aspire.ps1).
+    # Tanpa env OTEL_* ini Backend tidak mengirim traces/metrics/logs ke mana pun
+    # (Backend/Program.cs hanya aktif jika OTEL_EXPORTER_OTLP_ENDPOINT diset),
+    # sehingga dashboard kosong walaupun API/WebApp sudah online.
+    # Port OTLP host hanya di-bind ke 127.0.0.1, jadi container API tidak bisa
+    # lewat host.docker.internal. API masuk ke network Docker dashboard dan
+    # memakai nama container + port OTLP internal (18889 = gRPC).
+    [string]$DashboardNetwork = 'jayasakti-aspire-dashboard_default',
+    [string]$DashboardOtlpEndpoint = 'http://jayasakti-aspire-dashboard:18889',
+    # Harus sama dengan -OtlpApiKey saat deploy-aspire.ps1 dijalankan. Default di
+    # kedua script sama; kalau salah satu diganti, ganti juga di script satunya.
+    [string]$DashboardApiKey = '80133dc730a7d74b5b2e7e419e2f58822500258046b08a3491e815ee6d84b8d5'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -155,17 +167,29 @@ services:
     container_name: jayasakti-api
     restart: unless-stopped
     working_dir: /app
+    networks:
+      - default
+      - aspire
     environment:
       ASPNETCORE_URLS: "http://+:__CONTAINER_PORT__"
       ASPNETCORE_ENVIRONMENT: "Production"
       Cors__AllowedOrigins__0: "__WEBAPP_ORIGIN__"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "__DASHBOARD_OTLP_ENDPOINT__"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_EXPORTER_OTLP_HEADERS: "x-otlp-api-key=__DASHBOARD_API_KEY__"
+      OTEL_SERVICE_NAME: "jayasakti-api"
     volumes:
       - ./app:/app
       - ./logs:/app/logs
     entrypoint: ["dotnet", "Backend.dll"]
     ports:
       - "127.0.0.1:__HOST_PORT__:__CONTAINER_PORT__"
-'@.Replace('__CONTAINER_PORT__', $ContainerPort.ToString()).Replace('__HOST_PORT__', $HostPort.ToString()).Replace('__WEBAPP_ORIGIN__', $WebAppOrigin)
+
+networks:
+  aspire:
+    name: __DASHBOARD_NETWORK__
+    external: true
+'@.Replace('__CONTAINER_PORT__', $ContainerPort.ToString()).Replace('__HOST_PORT__', $HostPort.ToString()).Replace('__WEBAPP_ORIGIN__', $WebAppOrigin).Replace('__DASHBOARD_OTLP_ENDPOINT__', $DashboardOtlpEndpoint).Replace('__DASHBOARD_API_KEY__', $DashboardApiKey).Replace('__DASHBOARD_NETWORK__', $DashboardNetwork)
     Write-LfFile -Path (Join-Path $Staging 'docker-compose.yml') -Content $composeYml
 
     $nginxHttpConf = @'
@@ -261,6 +285,12 @@ echo "==> Menyiapkan folder server..."
 sudo mkdir -p "$REMOTE_DIR/logs" "$ACME_DIR/.well-known/acme-challenge"
 sudo chmod 755 "$ACME_DIR" "$REMOTE_DIR"
 
+echo "==> Memeriksa network Docker dashboard Aspire..."
+if ! sudo docker network inspect "__DASHBOARD_NETWORK__" >/dev/null 2>&1; then
+    echo "Network __DASHBOARD_NETWORK__ tidak ada. Jalankan deploy-aspire.ps1 dulu, lalu ulangi deploy-api.ps1." >&2
+    exit 1
+fi
+
 echo "==> Menghentikan container lama (jika ada)..."
 if [ -f "$REMOTE_DIR/docker-compose.yml" ]; then
     (cd "$REMOTE_DIR" && sudo docker compose stop) || true
@@ -323,7 +353,7 @@ if [ "$READY" -ne 1 ]; then
 fi
 
 echo "==> Deploy selesai: https://${DOMAIN}"
-'@.Replace('__DOMAIN__', $Domain).Replace('__REMOTE_DIR__', $RemoteDir).Replace('__ACME_DIR__', $AcmeDir).Replace('__NGINX_CONF__', $NginxConfPath).Replace('__NGINX_BIN__', $NginxBin).Replace('__HOST_PORT__', $HostPort.ToString())
+'@.Replace('__DOMAIN__', $Domain).Replace('__REMOTE_DIR__', $RemoteDir).Replace('__ACME_DIR__', $AcmeDir).Replace('__NGINX_CONF__', $NginxConfPath).Replace('__NGINX_BIN__', $NginxBin).Replace('__HOST_PORT__', $HostPort.ToString()).Replace('__DASHBOARD_NETWORK__', $DashboardNetwork)
     Write-LfFile -Path (Join-Path $Staging 'install.sh') -Content $installSh
 
     # --- 4. Bungkus staging jadi satu file zip ------------------------------

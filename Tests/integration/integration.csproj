@@ -21,9 +21,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Kredensial DB tidak ditulis di test; dibaca dari appsettings.Development.json Backend. -->
+    <!-- Test configuration is copied from the backend's checked-in settings. -->
     <Content Include="..\..\Backend\appsettings.json" Link="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\..\Backend\appsettings.Development.json" Link="appsettings.Development.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

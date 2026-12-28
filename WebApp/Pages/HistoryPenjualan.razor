@@ -1,0 +1,96 @@
+@page "/penjualan/history"
+@attribute [Authorize]
+@using WebApp.Pages
+@inject PenjualanService PenjualanApi
+@inject JenisBayarService JenisBayarApi
+@inject StoreSettings Store
+
+<PageTitle>History Penjualan · @Store.StoreName</PageTitle>
+
+<div class="mb-page">
+    <header class="page-header">
+        <div>
+            <h1 class="page-title">History Penjualan</h1>
+            <p class="page-subtitle">Daftar transaksi penjualan · klik Edit untuk mengubah transaksi (stok &amp; kartu stok ikut disesuaikan)</p>
+        </div>
+    </header>
+
+    <div class="card mb-card">
+        @if (_loading)
+        {
+            <p class="mb-empty">Memuat data penjualan...</p>
+        }
+        else if (_error != null)
+        {
+            <p class="mb-empty is-error">@_error</p>
+        }
+        else
+        {
+            <SfGrid @ref="_grid"
+                    TValue="PenjualanResult"
+                    DataSource="_items"
+                    AllowPaging="true"
+                    AllowSorting="true"
+                    AllowFiltering="true"
+                    AllowSelection="true"
+                    AllowSearch="true"
+                    ShowColumnChooser="true"
+                    Toolbar="@(_toolbarItems)">
+                <SfSelectionSettings Type="SelectionType.Single" Mode="SelectionMode.Row" />
+                <SfSearchSettings Key="" />
+                <SfPageSettings PageSizes="@(new[] { "10", "20", "50", "100" })" PageSize="20" />
+                <SfFilterSettings Type="FilterType.Menu" />
+                <SfGridEvents TValue="PenjualanResult" OnToolbarClick="OnToolbarClick" />
+                <GridColumns>
+                    <GridColumn Field="@nameof(PenjualanResult.Invoice)" HeaderText="No Invoice" Width="170" IsPrimaryKey="true" />
+                    <GridColumn Field="@nameof(PenjualanResult.TglJual)" HeaderText="Tanggal" Width="160" Format="dd-MM-yyyy HH:mm" />
+                    <GridColumn Field="@nameof(PenjualanResult.IdCustomer)" HeaderText="Customer" Width="140" />
+                    <GridColumn Field="@nameof(PenjualanResult.KodeSales)" HeaderText="Kode Sales" Width="120" />
+                    <GridColumn Field="@nameof(PenjualanResult.JenisBayar)" HeaderText="Jenis Bayar" Width="140">
+                        <Template>
+                            @{
+                                var row = (context as PenjualanResult);
+                                if (row != null)
+                                {
+                                    <span>@NamaJenisBayar(row.JenisBayar)</span>
+                                }
+                            }
+                        </Template>
+                    </GridColumn>
+                    <GridColumn Field="@nameof(PenjualanResult.TotalNota)" HeaderText="Total Nota" Width="130" Format="N2" TextAlign="TextAlign.Right" />
+                    <GridColumn Field="@nameof(PenjualanResult.DiskonNota)" HeaderText="Diskon" Width="110" Format="N2" TextAlign="TextAlign.Right" />
+                    <GridColumn Field="@nameof(PenjualanResult.TotalGrand)" HeaderText="Total Grand" Width="130" Format="N2" TextAlign="TextAlign.Right" />
+                    <GridColumn Field="@nameof(PenjualanResult.Bayar)" HeaderText="Bayar" Width="130" Format="N2" TextAlign="TextAlign.Right" />
+                    <GridColumn Field="@nameof(PenjualanResult.StatusLunas)" HeaderText="Status" Width="100">
+                        <Template>
+                            @{
+                                var row = (context as PenjualanResult);
+                                if (row != null)
+                                {
+                                    <span>@(row.StatusLunas == 1 ? "Lunas" : "Belum")</span>
+                                }
+                            }
+                        </Template>
+                    </GridColumn>
+                    <GridColumn Width="110" AllowSorting="false" AllowFiltering="false" AllowSearching="false" HeaderText="Aksi">
+                        <Template>
+                            @{
+                                var row = (context as PenjualanResult);
+                                if (row != null)
+                                {
+                                    <div class="sp-actions">
+                                        <button type="button" class="mb-btn" @onclick="() => Edit(row)">Edit</button>
+                                    </div>
+                                }
+                            }
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+                <SfEmptyDataTemplate>
+                    <span>Belum ada transaksi penjualan.</span>
+                </SfEmptyDataTemplate>
+            </SfGrid>
+            <p class="mb-page-info jb-count">Total @_items.Count transaksi</p>
+        }
+    </div>
+</div>

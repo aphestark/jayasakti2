@@ -36,6 +36,8 @@ public partial class nota_retail
 
     public sbyte? jenis_tran { get; set; }
 
+    public int? jenis_bayar { get; set; }
+
     public sbyte? status_lunas { get; set; }
 
     public sbyte? status_data { get; set; }

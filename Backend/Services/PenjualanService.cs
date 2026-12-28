@@ -1,12 +1,9 @@
-﻿using JayaSakti.Contracts;
+using JayaSakti.Contracts;
 using Backend.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace Backend.Services;
 
-/// <summary>
-/// Implementasi service transaksi penjualan dengan Entity Framework
-/// </summary>
 public class PenjualanService : IPenjualanService
 {
     private readonly rapi_dbContext _db;
@@ -20,175 +17,274 @@ public class PenjualanService : IPenjualanService
 
     public async Task<PagedResult<PenjualanResult>> BrowseAsync(int page = 1, int pageSize = 20)
     {
-        if (page < 1) page = 1;
-        if (pageSize < 1) pageSize = 20;
-        if (pageSize > 200) pageSize = 200;
-
-        _logger.LogInformation("Browsing penjualan page={Page}, pageSize={PageSize}", page, pageSize);
-
-        var baseQuery = _db.rapi_notag
-            .OrderByDescending(n => n.tgl_jual)
-            .AsNoTracking();
-
-        var totalCount = await baseQuery.CountAsync();
-
-        var items = await baseQuery
-            .Include(n => n.rapi_notag_detail)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(n => new PenjualanResult
-            {
-                Invoice = n.invoice,
-                TglJual = n.tgl_jual,
-                TglJatuhTempo = n.tgljatuhtempo,
-                UserId = n.user_id ?? string.Empty,
-                IdCustomer = n.id_customer ?? string.Empty,
-                KodeSales = n.kode_sales ?? string.Empty,
-                TotalNota = n.total_nota,
-                DiskonNota = n.diskon_nota,
-                TotalGrand = n.total_grand,
-                TotalHpp = n.total_hpp,
-                Bayar = n.bayar,
-                JenisTran = n.jenis_tran,
-                StatusLunas = n.status_lunas,
-                StatusData = n.status_data,
-                TglBayar = n.tgl_bayar,
-                Details = n.rapi_notag_detail.Select(d => new PenjualanDetailDto
-                {
-                    Id = d.id,
-                    NoUrut = d.nourut,
-                    KodeBrg = d.kodebrg ?? string.Empty,
-                    Qty = d.qty,
-                    Satuan = d.satuan ?? string.Empty,
-                    IsiSatuan = d.isi_satuan,
-                    Harga = d.harga,
-                    Jumlah = d.jumlah,
-                    Hpp = d.hpp,
-                    Coli = d.coli,
-                    CatatanSj = d.catatan_sj ?? string.Empty
-                }).ToList()
-            })
-            .ToListAsync();
-
-        _logger.LogInformation("Browsing penjualan returned {Count} items (total: {TotalCount})", items.Count, totalCount);
-
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 200);
+        var query = _db.nota_retail.AsNoTracking().OrderByDescending(n => n.tgl_jual);
+        var total = await query.CountAsync();
+        var headers = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var invoices = headers.Select(h => h.invoice).ToList();
+        var details = await _db.nota_detail.AsNoTracking().Where(d => invoices.Contains(d.invoice)).ToListAsync();
         return new PagedResult<PenjualanResult>
         {
-            Page = page,
-            PageSize = pageSize,
-            TotalCount = totalCount,
-            Items = items
+            Page = page, PageSize = pageSize, TotalCount = total,
+            Items = headers.Select(h => Map(h, details.Where(d => d.invoice == h.invoice))).ToList()
         };
     }
 
     public async Task<PenjualanResult?> GetByInvoiceAsync(string invoice)
     {
-        _logger.LogInformation("Getting penjualan by invoice: {Invoice}", invoice);
-
-        if (string.IsNullOrWhiteSpace(invoice))
-        {
-            _logger.LogWarning("Invoice is empty");
-            return null;
-        }
-
-        var result = await _db.rapi_notag
-            .Include(n => n.rapi_notag_detail)
-            .AsNoTracking()
-            .Where(n => n.invoice == invoice)
-            .Select(n => new PenjualanResult
-            {
-                Invoice = n.invoice,
-                TglJual = n.tgl_jual,
-                TglJatuhTempo = n.tgljatuhtempo,
-                UserId = n.user_id ?? string.Empty,
-                IdCustomer = n.id_customer ?? string.Empty,
-                KodeSales = n.kode_sales ?? string.Empty,
-                TotalNota = n.total_nota,
-                DiskonNota = n.diskon_nota,
-                TotalGrand = n.total_grand,
-                TotalHpp = n.total_hpp,
-                Bayar = n.bayar,
-                JenisTran = n.jenis_tran,
-                StatusLunas = n.status_lunas,
-                StatusData = n.status_data,
-                TglBayar = n.tgl_bayar,
-                Details = n.rapi_notag_detail.Select(d => new PenjualanDetailDto
-                {
-                    Id = d.id,
-                    NoUrut = d.nourut,
-                    KodeBrg = d.kodebrg ?? string.Empty,
-                    Qty = d.qty,
-                    Satuan = d.satuan ?? string.Empty,
-                    IsiSatuan = d.isi_satuan,
-                    Harga = d.harga,
-                    Jumlah = d.jumlah,
-                    Hpp = d.hpp,
-                    Coli = d.coli,
-                    CatatanSj = d.catatan_sj ?? string.Empty
-                }).ToList()
-            })
-            .FirstOrDefaultAsync();
-
-        if (result == null)
-            _logger.LogWarning("Penjualan with invoice {Invoice} not found", invoice);
-        else
-            _logger.LogInformation("Found penjualan: {Invoice}", invoice);
-
-        return result;
+        if (string.IsNullOrWhiteSpace(invoice)) return null;
+        var header = await _db.nota_retail.AsNoTracking().FirstOrDefaultAsync(n => n.invoice == invoice);
+        if (header == null) return null;
+        var details = await _db.nota_detail.AsNoTracking().Where(d => d.invoice == invoice).ToListAsync();
+        return Map(header, details);
     }
 
-    public async Task<PenjualanResult> CreateAsync(CreatePenjualanRequest request)
+    public async Task<PenjualanSaveResult> CreateAsync(CreatePenjualanRequest request)
     {
-        _logger.LogInformation("Creating penjualan: {Invoice}", request.Invoice);
+        var validationError = PenjualanValidator.Validate(request);
+        if (validationError != null)
+            return PenjualanSaveResult.Validation(validationError);
 
-        // Map header
-        var header = new rapi_notag
-        {
-            invoice = request.Invoice,
-            tgl_jual = request.TglJual,
-            tgljatuhtempo = request.TglJatuhTempo,
-            user_id = request.UserId,
-            id_customer = request.IdCustomer,
-            kode_sales = request.KodeSales,
-            total_nota = request.TotalNota,
-            diskon_nota = request.DiskonNota,
-            total_grand = request.TotalGrand,
-            total_hpp = request.TotalHpp,
-            bayar = request.Bayar,
-            jenis_tran = request.JenisTran,
-            status_lunas = request.StatusLunas,
-            status_data = request.StatusData,
-            tgl_bayar = request.TglBayar
-        };
+        var invoice = request.Invoice.Trim();
+        if (await _db.nota_retail.AnyAsync(n => n.invoice == invoice))
+            return PenjualanSaveResult.Conflict($"Invoice '{invoice}' sudah ada");
 
-        // Map details with auto-numbering nourut
-        short urut = 1;
-        foreach (var item in request.Details)
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        try
         {
-            header.rapi_notag_detail.Add(new rapi_notag_detail
+            var header = new nota_retail
             {
-                invoice = request.Invoice,
-                nourut = urut++,
-                kodebrg = item.KodeBrg,
-                qty = item.Qty,
-                satuan = item.Satuan,
-                isi_satuan = item.IsiSatuan,
-                harga = item.Harga,
-                jumlah = item.Jumlah,
-                hpp = item.Hpp,
-                coli = item.Coli,
-                catatan_sj = item.CatatanSj
+                invoice = invoice, tgl_jual = request.TglJual, user_id = request.UserId,
+                id_customer = string.IsNullOrWhiteSpace(request.IdCustomer) ? "RETAIL" : request.IdCustomer.Trim(),
+                kode_sales = string.IsNullOrWhiteSpace(request.KodeSales) ? "COBA" : request.KodeSales.Trim(),
+                total_nota = request.TotalNota, diskon_nota = request.DiskonNota, total_grand = request.TotalGrand,
+                total_hpp = request.TotalHpp, bayar = request.Bayar, jenis_tran = request.JenisTran,
+                jenis_bayar = request.JenisBayar, status_lunas = request.StatusLunas, status_data = request.StatusData
+            };
+            _db.nota_retail.Add(header);
+
+            AddDetails(invoice, request.Details);
+
+            var codes = request.Details
+                .Where(d => !string.IsNullOrWhiteSpace(d.KodeBrg))
+                .Select(d => d.KodeBrg.Trim())
+                .Distinct()
+                .ToList();
+            var currentStok = await LoadCurrentStokAsync(codes);
+            var running = new Dictionary<string, decimal>();
+            foreach (var code in codes)
+            {
+                running[code] = await GetRunningStokAsync(code, currentStok.GetValueOrDefault(code), request.TglJual);
+            }
+            // Flush dulu supaya baris stokawal tersimpan sebelum baris mutasi penjualan.
+            await _db.SaveChangesAsync();
+
+            foreach (var item in request.Details)
+            {
+                if (string.IsNullOrWhiteSpace(item.KodeBrg)) continue;
+                var code = item.KodeBrg.Trim();
+                var qty = PenjualanValidator.QtyKeluar(item.Qty.GetValueOrDefault(), item.IsiSatuan);
+                if (qty == 0) continue;
+
+                running[code] = running.GetValueOrDefault(code) - qty;
+                _db.kartustok.Add(new kartustok
+                {
+                    tgl = request.TglJual, noreferensi = invoice, kode_brg = code,
+                    masuk = 0, keluar = qty, sisa_stok = running[code]
+                });
+                await _db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE rapi_brg SET stok = COALESCE(stok, 0) - {qty} WHERE kode_brg = {code}");
+            }
+
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            _logger.LogInformation(
+                "Penjualan dibuat: {Invoice}, item={ItemCount}, total={Total}",
+                invoice, request.Details.Count, request.TotalGrand);
+
+            var saved = await GetByInvoiceAsync(invoice);
+            return PenjualanSaveResult.Ok(saved);
+        }
+        catch (Exception ex)
+        {
+            await transaction.RollbackAsync();
+            _logger.LogError(ex, "Gagal menyimpan penjualan {Invoice}", invoice);
+            return PenjualanSaveResult.Failed("Gagal menyimpan transaksi penjualan.");
+        }
+    }
+
+    public async Task<PenjualanSaveResult> UpdateAsync(string invoice, CreatePenjualanRequest request)
+    {
+        var key = invoice?.Trim() ?? string.Empty;
+        if (key.Length == 0)
+            return PenjualanSaveResult.Validation("Invoice wajib diisi.");
+
+        var validationError = PenjualanValidator.Validate(request);
+        if (validationError != null)
+            return PenjualanSaveResult.Validation(validationError);
+
+        var header = await _db.nota_retail.FirstOrDefaultAsync(n => n.invoice == key);
+        if (header == null)
+            return PenjualanSaveResult.NotFound($"Transaksi dengan invoice '{key}' tidak ditemukan.");
+
+        var oldDetails = await _db.nota_detail.Where(d => d.invoice == key).ToListAsync();
+
+        // Qty keluar (satuan terkecil) per barang sebelum dan sesudah edit -> selisih stok.
+        var oldQty = SumQtyKeluar(oldDetails);
+        var newQty = request.Details
+            .Where(d => !string.IsNullOrWhiteSpace(d.KodeBrg))
+            .GroupBy(d => d.KodeBrg.Trim())
+            .ToDictionary(g => g.Key, g => g.Sum(d => PenjualanValidator.QtyKeluar(d.Qty.GetValueOrDefault(), d.IsiSatuan)));
+        var allCodes = oldQty.Keys.Union(newQty.Keys).ToList();
+
+        var currentStok = await LoadCurrentStokAsync(allCodes);
+        foreach (var code in allCodes)
+        {
+            var diff = newQty.GetValueOrDefault(code) - oldQty.GetValueOrDefault(code);
+            if (diff > 0 && currentStok.GetValueOrDefault(code) - diff < 0)
+            {
+                return PenjualanSaveResult.Validation(
+                    $"Stok barang '{code}' tidak cukup untuk penambahan qty penjualan ini. " +
+                    $"Stok saat ini {currentStok.GetValueOrDefault(code):#,##0.##}, perlu dikurangi {diff:#,##0.##}.");
+            }
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        try
+        {
+            var running = new Dictionary<string, decimal>();
+            foreach (var code in allCodes)
+            {
+                running[code] = await GetRunningStokAsync(code, currentStok.GetValueOrDefault(code), request.TglJual);
+            }
+            // Flush dulu supaya baris stokawal tersimpan sebelum baris mutasi penjualan.
+            await _db.SaveChangesAsync();
+
+            foreach (var code in allCodes)
+            {
+                var diff = newQty.GetValueOrDefault(code) - oldQty.GetValueOrDefault(code);
+                if (diff == 0) continue;
+
+                running[code] = running.GetValueOrDefault(code) - diff;
+                _db.kartustok.Add(new kartustok
+                {
+                    tgl = request.TglJual,
+                    noreferensi = key,
+                    kode_brg = code,
+                    masuk = diff < 0 ? -diff : 0,
+                    keluar = diff > 0 ? diff : 0,
+                    sisa_stok = running[code]
+                });
+
+                await _db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE rapi_brg SET stok = COALESCE(stok, 0) - {diff} WHERE kode_brg = {code}");
+            }
+
+            header.tgl_jual = request.TglJual;
+            if (!string.IsNullOrWhiteSpace(request.UserId))
+                header.user_id = request.UserId.Trim();
+            header.id_customer = string.IsNullOrWhiteSpace(request.IdCustomer) ? "RETAIL" : request.IdCustomer.Trim();
+            header.kode_sales = string.IsNullOrWhiteSpace(request.KodeSales) ? "COBA" : request.KodeSales.Trim();
+            header.total_nota = request.TotalNota;
+            header.diskon_nota = request.DiskonNota;
+            header.total_grand = request.TotalGrand;
+            header.total_hpp = request.TotalHpp;
+            header.bayar = request.Bayar;
+            header.jenis_tran = request.JenisTran;
+            header.jenis_bayar = request.JenisBayar;
+            header.status_lunas = request.StatusLunas;
+            header.status_data = request.StatusData;
+
+            _db.nota_detail.RemoveRange(oldDetails);
+            await _db.SaveChangesAsync();
+
+            AddDetails(key, request.Details);
+
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            _logger.LogInformation(
+                "Penjualan diubah: {Invoice}, item={ItemCount}, total={Total}",
+                key, request.Details.Count, request.TotalGrand);
+
+            var saved = await GetByInvoiceAsync(key);
+            return PenjualanSaveResult.Ok(saved);
+        }
+        catch (Exception ex)
+        {
+            await transaction.RollbackAsync();
+            _logger.LogError(ex, "Gagal mengubah penjualan {Invoice}", key);
+            return PenjualanSaveResult.Failed("Gagal mengubah transaksi penjualan.");
+        }
+    }
+
+    private void AddDetails(string invoice, IEnumerable<CreatePenjualanDetailRequest> details)
+    {
+        short urut = 1;
+        foreach (var item in details)
+        {
+            _db.nota_detail.Add(new nota_detail
+            {
+                invoice = invoice, nourut = urut++, kodebrg = item.KodeBrg?.Trim(), qty = item.Qty,
+                satuan = item.Satuan?.Trim(), isi_satuan = item.IsiSatuan, harga = item.Harga,
+                jumlah = item.Jumlah, hpp = item.Hpp, coli = item.Coli,
+                catatan_sj = item.CatatanSj?.Trim()
+            });
+        }
+    }
+
+    private Task<Dictionary<string, decimal>> LoadCurrentStokAsync(List<string> codes) =>
+        _db.rapi_brg.AsNoTracking()
+            .Where(b => codes.Contains(b.kode_brg))
+            .ToDictionaryAsync(b => b.kode_brg, b => (decimal)(b.stok ?? 0));
+
+    private static Dictionary<string, decimal> SumQtyKeluar(IEnumerable<nota_detail> details) =>
+        details
+            .Where(d => !string.IsNullOrWhiteSpace(d.kodebrg))
+            .GroupBy(d => d.kodebrg!)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Sum(d => PenjualanValidator.QtyKeluar(d.qty ?? 0, d.isi_satuan)));
+
+    /// <summary>
+    /// Saldo terakhir kartu stok untuk satu barang. Bila barang belum punya
+    /// kartu stok sama sekali, dibuat baris stok awal {yyyy}-stokawal.
+    /// </summary>
+    private async Task<decimal> GetRunningStokAsync(string code, decimal fallbackStok, DateTime tgl)
+    {
+        var last = await _db.kartustok
+            .Where(k => k.kode_brg == code)
+            .OrderByDescending(k => k.Id)
+            .Select(k => (decimal?)k.sisa_stok)
+            .FirstOrDefaultAsync();
+        if (last.HasValue)
+            return last.Value;
+
+        var hasKartu = await _db.kartustok.AnyAsync(k => k.kode_brg == code);
+        if (!hasKartu)
+        {
+            _db.kartustok.Add(new kartustok
+            {
+                tgl = tgl,
+                noreferensi = $"{tgl:yyyy}-stokawal",
+                kode_brg = code,
+                masuk = 0,
+                keluar = 0,
+                sisa_stok = fallbackStok
             });
         }
 
-        _db.rapi_notag.Add(header);
-        await _db.SaveChangesAsync();
-
-        _logger.LogInformation("Penjualan created successfully: {Invoice} with {DetailCount} items",
-            request.Invoice, header.rapi_notag_detail.Count);
-
-        // Return the created data using the same mapping
-        return await GetByInvoiceAsync(request.Invoice)
-            ?? throw new InvalidOperationException($"Failed to retrieve created penjualan: {request.Invoice}");
+        return fallbackStok;
     }
+
+    private static PenjualanResult Map(nota_retail h, IEnumerable<nota_detail> rows) => new()
+    {
+        Invoice = h.invoice, TglJual = h.tgl_jual, UserId = h.user_id ?? string.Empty, IdCustomer = h.id_customer ?? string.Empty,
+        KodeSales = h.kode_sales ?? string.Empty, TotalNota = h.total_nota, DiskonNota = h.diskon_nota, TotalGrand = h.total_grand,
+        TotalHpp = h.total_hpp, Bayar = h.bayar, JenisTran = h.jenis_tran, JenisBayar = h.jenis_bayar,
+        StatusLunas = h.status_lunas, StatusData = h.status_data,
+        Details = rows.Select(d => new PenjualanDetailDto { Id = d.id, NoUrut = d.nourut, KodeBrg = d.kodebrg ?? string.Empty, Qty = d.qty, Satuan = d.satuan ?? string.Empty, IsiSatuan = d.isi_satuan, Harga = d.harga, Jumlah = d.jumlah, Hpp = d.hpp, Coli = d.coli, CatatanSj = d.catatan_sj ?? string.Empty }).ToList()
+    };
 }

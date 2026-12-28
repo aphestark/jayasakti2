@@ -1,0 +1,549 @@
+@using System.Globalization
+@inject PembelianService PembelianApi
+@inject BarangService BarangApi
+@inject SupplierService SupplierApi
+
+@if (_editor != null)
+{
+    <div class="mb-modal-backdrop" @onclick="CloseAsync">
+        <div class="mb-modal mb-modal-xl" @onclick:stopPropagation="true">
+            <header class="mb-modal-head">
+                <h2>@(_isEdit ? $"Ubah Pembelian — {_existingNoTran}" : "Tambah Pembelian")</h2>
+                <button type="button" class="mb-btn mb-btn-close" @onclick="CloseAsync">✕</button>
+            </header>
+
+            @if (!string.IsNullOrEmpty(_editorError))
+            {
+                <div class="settings-alert is-error" role="status">@_editorError</div>
+            }
+
+            <div class="mb-form">
+                <div class="mb-form-grid mb-form-grid-4">
+                    <label>
+                        No Transaksi
+                        <input class="login-input" @bind="_editor.NoTran" maxlength="40" placeholder="Kosong = otomatis" disabled="@_isEdit" />
+                    </label>
+                    <label>
+                        Supplier
+                        <select class="login-input" @bind="_editor.KdSupplier">
+                            <option value="">— Tanpa supplier —</option>
+                            @foreach (var sup in _suppliers)
+                            {
+                                <option value="@sup.IdSupplier">@sup.IdSupplier — @sup.Supplier</option>
+                            }
+                        </select>
+                    </label>
+                    <label>
+                        Tanggal
+                        <input type="datetime-local" class="login-input" @bind="_editor.Tgl" />
+                    </label>
+                    <label>
+                        No Bukti
+                        <input class="login-input" @bind="_editor.NoBukti" maxlength="50" placeholder="mis. BS/001" />
+                    </label>
+                    <label>
+                        TOP (hari)
+                        <input type="number" min="0" class="login-input" @bind="_editor.Top" @bind:after="HitungJatuhTempo" />
+                    </label>
+                    <label>
+                        Tgl Jatuh Tempo
+                        <input type="date" class="login-input" @bind="_editor.TglJatuhTempo" />
+                    </label>
+                    <label>
+                        Potongan Harga Beli
+                        <input type="number" step="0.01" min="0" class="login-input" @bind="_editor.PotonganHargaBeli" />
+                    </label>
+                    <label>
+                        Potongan Tambahan
+                        <input type="number" step="0.01" min="0" class="login-input" @bind="_editor.PotonganTambahan" />
+                    </label>
+                    <label>
+                        Total Biaya
+                        <input type="number" step="0.01" min="0" class="login-input" @bind="_editor.TotalBiaya" />
+                    </label>
+                    <label>
+                        PPN Masukan
+                        <input type="number" step="0.01" min="0" class="login-input" @bind="_editor.PpnMasukan" />
+                    </label>
+                    <label>
+                        Retur
+                        <input type="number" step="0.01" min="0" class="login-input" @bind="_editor.Retur" />
+                    </label>
+                    <label>
+                        Sudah Bayar
+                        <input type="number" step="0.01" min="0" class="login-input" @bind="_editor.SudahBayar" />
+                    </label>
+                </div>
+
+                <h3 class="mb-section-title">Item Pembelian (@_editor.Items.Count)</h3>
+
+                <div class="mb-toolbar">
+                    <div class="mb-search">
+                        <input class="login-input mb-search-input"
+                               placeholder="Cari nama / kode barang…"
+                               value="@_barangSearch"
+                               @oninput="e => _barangSearch = e.Value?.ToString() ?? string.Empty"
+                               @onkeydown="OnBarangSearchKeyDownAsync" />
+                        <button type="button" class="btn btn-secondary" disabled="@_searchingBarang" @onclick="SearchBarangAsync">
+                            @(_searchingBarang ? "Mencari…" : "Cari")
+                        </button>
+                    </div>
+                </div>
+
+                @if (_barangError != null)
+                {
+                    <div class="settings-alert is-error" role="status">@_barangError</div>
+                }
+
+                @if (_barangResults.Count > 0)
+                {
+                    <div class="pb-search-results">
+                        @foreach (var b in _barangResults)
+                        {
+                            <div class="pb-search-row">
+                                <div>
+                                    <span class="pj-item-nama">@b.NamaBrg</span>
+                                    <span class="mb-code">@b.KodeBrg</span>
+                                    <span class="mb-meta"> · Stok @FormatNumber(b.Stok)</span>
+                                </div>
+                                <button type="button" class="mb-btn" @onclick="() => AddBarang(b)">+ Tambah</button>
+                            </div>
+                        }
+                    </div>
+                }
+
+                @if (_editor.Items.Count == 0)
+                {
+                    <p class="mb-empty">Belum ada item. Cari barang di atas lalu klik "+ Tambah".</p>
+                }
+                else
+                {
+                    <div class="pj-table-wrap">
+                        <table class="pj-table">
+                            <thead>
+                                <tr>
+                                    <th>Barang</th>
+                                    <th>Satuan</th>
+                                    <th>Qty</th>
+                                    <th>Harga Beli</th>
+                                    <th>Potongan</th>
+                                    <th>Harga Jual</th>
+                                    <th>Jumlah Beli</th>
+                                    <th>Stok Bertambah</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var (item, index) in _editor.Items.Select((c, i) => (c, i)))
+                                {
+                                    <tr>
+                                        <td>
+                                            <span class="pj-item-nama">@item.Barang.NamaBrg</span>
+                                            <span class="mb-code">@item.Barang.KodeBrg</span>
+                                        </td>
+                                        <td>
+                                            <select class="login-input pj-satuan-select"
+                                                    @onchange="e => ChangeSatuan(item, e.Value?.ToString())">
+                                                @foreach (var d in item.Barang.Details)
+                                                {
+                                                    <option value="@d.Id" selected="@(d.Id == item.Detail.Id)">@d.Satuan</option>
+                                                }
+                                            </select>
+                                        </td>
+                                        <td>
+                                            <input type="number" step="any" min="0" class="login-input pj-qty-input"
+                                                   value="@item.Qty"
+                                                   @onchange="e => ChangeQty(item, e.Value?.ToString())" />
+                                        </td>
+                                        <td>
+                                            <input type="number" step="0.01" min="0" class="login-input pj-qty-input"
+                                                   value="@item.HargaBeli"
+                                                   @onchange="e => item.HargaBeli = ParseDecimal(e.Value?.ToString()) ?? 0" />
+                                        </td>
+                                        <td>
+                                            <input type="number" step="0.01" min="0" class="login-input pj-qty-input"
+                                                   value="@item.Potongan"
+                                                   @onchange="e => item.Potongan = ParseDecimal(e.Value?.ToString()) ?? 0" />
+                                        </td>
+                                        <td>
+                                            <input type="number" step="0.01" min="0" class="login-input pj-qty-input"
+                                                   value="@item.HargaJual"
+                                                   @onchange="e => item.HargaJual = ParseDecimal(e.Value?.ToString()) ?? 0" />
+                                        </td>
+                                        <td class="pj-jumlah">@FormatRupiah(item.JumlahBeli)</td>
+                                        <td class="pj-jumlah">@FormatNumber(item.StokBertambah)</td>
+                                        <td>
+                                            <button type="button" class="mb-btn mb-btn-danger" @onclick="() => RemoveItem(index)">✕</button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <dl class="pj-totals">
+                        <div><dt>Jumlah</dt><dd>@FormatRupiah(TotalJumlah)</dd></div>
+                        <div><dt>Nilai Netto</dt><dd>@FormatRupiah(NilaiNetto)</dd></div>
+                        <div><dt>Total Beli</dt><dd>@FormatRupiah(TotalBeli)</dd></div>
+                        <div><dt>Sisa Hutang</dt><dd>@FormatRupiah(SisaHutang)</dd></div>
+                    </dl>
+                }
+            </div>
+
+            <footer class="mb-modal-foot">
+                <button type="button" class="btn btn-outline" @onclick="CloseAsync">Batal</button>
+                <button type="button" class="btn btn-primary" disabled="@(_saving || _editor.Items.Count == 0)" @onclick="SaveAsync">
+                    @(_saving ? "Menyimpan…" : _isEdit ? "Simpan Perubahan" : "Simpan Pembelian")
+                </button>
+            </footer>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public PembelianDto? Existing { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<PembelianDto?> OnSaved { get; set; }
+
+    private static readonly NumberFormatInfo IdFormat = new()
+    {
+        NumberGroupSeparator = ".",
+        NumberDecimalSeparator = ","
+    };
+
+    private bool _isEdit;
+    private string _existingNoTran = string.Empty;
+    private List<SupplierDto> _suppliers = [];
+    private EditorModel? _editor;
+    private string? _editorError;
+    private bool _saving;
+
+    private string _barangSearch = string.Empty;
+    private List<BarangSearchResult> _barangResults = [];
+    private string? _barangError;
+    private bool _searchingBarang;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var sup = await SupplierApi.BrowseAsync(null, 1, 200);
+        if (sup.Success && sup.Data != null)
+            _suppliers = sup.Data.Items;
+
+        if (Existing != null)
+        {
+            _isEdit = true;
+            _existingNoTran = Existing.NoTran;
+            _editor = new EditorModel
+            {
+                NoTran = Existing.NoTran,
+                KdSupplier = Existing.KdSupplier ?? string.Empty,
+                Tgl = Existing.Tgl,
+                NoBukti = Existing.NoBukti ?? string.Empty,
+                PotonganHargaBeli = Existing.PotonganHargaBeli ?? 0,
+                PotonganTambahan = Existing.PotonganTambahan ?? 0,
+                Retur = Existing.Retur ?? 0,
+                SudahBayar = Existing.SudahBayar ?? 0,
+                Top = Existing.Top,
+                TglJatuhTempo = Existing.TglJatuhTempo?.ToDateTime(TimeOnly.MinValue),
+                TotalBiaya = Existing.TotalBiaya ?? 0,
+                PpnMasukan = Existing.PpnMasukan ?? 0
+            };
+
+            foreach (var d in Existing.Details)
+                await AddExistingDetailAsync(d);
+        }
+        else
+        {
+            var now = DateTime.Now;
+            _editor = new EditorModel
+            {
+                Tgl = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0)
+            };
+        }
+    }
+
+    private async Task AddExistingDetailAsync(PembelianDetailDto d)
+    {
+        if (_editor == null) return;
+
+        BarangSearchResult? barang = null;
+        var result = await BarangApi.SearchAsync(d.KodeBrg, 20);
+        if (result.Success && result.Data != null)
+            barang = result.Data.FirstOrDefault(b =>
+                string.Equals(b.KodeBrg, d.KodeBrg, StringComparison.OrdinalIgnoreCase));
+
+        if (barang == null)
+        {
+            barang = new BarangSearchResult { KodeBrg = d.KodeBrg, NamaBrg = d.NamaBrg };
+            barang.Details.Add(new BarangDetailDto
+            {
+                Satuan = d.Satuan,
+                IsiSatuan = d.IsiSatuan,
+                Harga = d.HargaJual,
+                Hpp = d.HargaBeli
+            });
+        }
+
+        var source = barang.Details.FirstOrDefault(x =>
+                string.Equals(x.Satuan, d.Satuan, StringComparison.OrdinalIgnoreCase))
+            ?? barang.Details.FirstOrDefault();
+        if (source == null) return;
+
+        // Pakai satuan & isi satuan yang tersimpan di transaksi agar stok tidak berubah bila
+        // master barang sudah diubah setelah transaksi dibuat.
+        var stored = new BarangDetailDto
+        {
+            Id = source.Id,
+            Satuan = string.IsNullOrEmpty(d.Satuan) ? source.Satuan : d.Satuan,
+            IsiSatuan = d.IsiSatuan ?? source.IsiSatuan,
+            SatuanDasar = source.SatuanDasar,
+            Hpp = source.Hpp,
+            Harga = source.Harga,
+            Harga2 = source.Harga2,
+            Harga3 = source.Harga3,
+            PakaiHargaQty = source.PakaiHargaQty,
+            HargaQty = source.HargaQty
+        };
+
+        _editor.Items.Add(new ItemEditor
+        {
+            Barang = barang,
+            Detail = stored,
+            Qty = d.Qty ?? 0,
+            HargaBeli = d.HargaBeli ?? 0,
+            HargaJual = d.HargaJual ?? 0,
+            Potongan = d.Potongan ?? 0
+        });
+    }
+
+    private async Task CloseAsync()
+    {
+        if (_saving) return;
+        await OnClose.InvokeAsync();
+    }
+
+    private void HitungJatuhTempo()
+    {
+        if (_editor == null) return;
+        if (_editor.Top is > 0 && _editor.Tgl.HasValue)
+            _editor.TglJatuhTempo = _editor.Tgl.Value.Date.AddDays(_editor.Top.Value);
+    }
+
+    private async Task OnBarangSearchKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await SearchBarangAsync();
+    }
+
+    private async Task SearchBarangAsync()
+    {
+        if (_searchingBarang) return;
+        var keyword = _barangSearch.Trim();
+        if (keyword.Length == 0)
+        {
+            _barangError = "Ketik nama atau kode barang untuk mencari.";
+            _barangResults = [];
+            return;
+        }
+
+        _searchingBarang = true;
+        _barangError = null;
+        try
+        {
+            var result = await BarangApi.SearchAsync(keyword, 20);
+            if (!result.Success)
+            {
+                _barangError = result.Error;
+                _barangResults = [];
+            }
+            else
+            {
+                _barangResults = result.Data ?? [];
+                if (_barangResults.Count == 0)
+                    _barangError = "Barang tidak ditemukan.";
+            }
+        }
+        finally
+        {
+            _searchingBarang = false;
+        }
+    }
+
+    private void AddBarang(BarangSearchResult barang)
+    {
+        if (_editor == null) return;
+
+        var detail = barang.Details.FirstOrDefault(d => d.SatuanDasar == 1)
+            ?? barang.Details.FirstOrDefault();
+        if (detail == null)
+        {
+            _barangError = $"Barang {barang.NamaBrg} belum punya data satuan.";
+            return;
+        }
+
+        var existing = _editor.Items.FirstOrDefault(i =>
+            i.Barang.KodeBrg == barang.KodeBrg && i.Detail.Id == detail.Id);
+        if (existing != null)
+        {
+            existing.Qty += 1;
+            return;
+        }
+
+        _editor.Items.Add(new ItemEditor
+        {
+            Barang = barang,
+            Detail = detail,
+            Qty = 1,
+            HargaBeli = detail.Hpp ?? 0,
+            HargaJual = detail.Harga ?? 0,
+            Potongan = 0
+        });
+    }
+
+    private static void ChangeSatuan(ItemEditor item, string? value)
+    {
+        if (!int.TryParse(value, out var id)) return;
+        var detail = item.Barang.Details.FirstOrDefault(d => d.Id == id);
+        if (detail == null) return;
+
+        item.Detail = detail;
+        item.HargaJual = detail.Harga ?? 0;
+    }
+
+    private static void ChangeQty(ItemEditor item, string? value)
+    {
+        item.Qty = ParseDouble(value) ?? 0;
+        if (item.Qty < 0) item.Qty = 0;
+    }
+
+    private void RemoveItem(int index)
+    {
+        if (_editor == null) return;
+        if (index >= 0 && index < _editor.Items.Count)
+            _editor.Items.RemoveAt(index);
+    }
+
+    private decimal TotalJumlah => _editor?.Items.Sum(i => i.JumlahBeli) ?? 0;
+    private decimal NilaiNetto => TotalJumlah - (_editor?.PotonganHargaBeli ?? 0) - (_editor?.PotonganTambahan ?? 0);
+    private decimal TotalBeli => NilaiNetto + (_editor?.TotalBiaya ?? 0) + (_editor?.PpnMasukan ?? 0);
+    private decimal SisaHutang => TotalBeli - (_editor?.SudahBayar ?? 0) - (_editor?.Retur ?? 0);
+
+    private async Task SaveAsync()
+    {
+        if (_editor == null || _saving) return;
+
+        if (_editor.Items.Count == 0)
+        {
+            _editorError = "Minimal harus ada 1 item pembelian.";
+            return;
+        }
+
+        if (_editor.Items.Any(i => i.Qty <= 0))
+        {
+            _editorError = "Qty setiap item harus lebih besar dari 0.";
+            return;
+        }
+
+        var request = new CreatePembelianRequest
+        {
+            NoTran = _isEdit ? _existingNoTran : _editor.NoTran?.Trim() ?? string.Empty,
+            KdSupplier = _editor.KdSupplier?.Trim() ?? string.Empty,
+            Tgl = _editor.Tgl,
+            NoBukti = _editor.NoBukti?.Trim() ?? string.Empty,
+            PotonganHargaBeli = _editor.PotonganHargaBeli,
+            PotonganTambahan = _editor.PotonganTambahan,
+            Retur = _editor.Retur,
+            SudahBayar = _editor.SudahBayar,
+            Top = _editor.Top,
+            TglJatuhTempo = _editor.TglJatuhTempo.HasValue
+                ? DateOnly.FromDateTime(_editor.TglJatuhTempo.Value)
+                : null,
+            TotalBiaya = _editor.TotalBiaya,
+            PpnMasukan = _editor.PpnMasukan,
+            Details = _editor.Items.Select(i => new CreatePembelianDetailRequest
+            {
+                KodeBrg = i.Barang.KodeBrg,
+                Qty = i.Qty,
+                Satuan = i.Detail.Satuan,
+                IsiSatuan = i.Detail.IsiSatuan,
+                HargaJual = i.HargaJual,
+                Potongan = i.Potongan,
+                HargaBeli = i.HargaBeli
+            }).ToList()
+        };
+
+        _saving = true;
+        _editorError = null;
+        try
+        {
+            var result = _isEdit
+                ? await PembelianApi.UpdateAsync(_existingNoTran, request)
+                : await PembelianApi.CreateAsync(request);
+
+            if (!result.Success)
+            {
+                _editorError = result.Error;
+                return;
+            }
+
+            await OnSaved.InvokeAsync(result.Data);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static double? ParseDouble(string? value) =>
+        double.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out var result) ? result
+        : double.TryParse(value, NumberStyles.Any, IdFormat, out result) ? result : null;
+
+    private static decimal? ParseDecimal(string? value) =>
+        decimal.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out var result) ? result
+        : decimal.TryParse(value, NumberStyles.Any, IdFormat, out result) ? result : null;
+
+    private static string FormatRupiah(decimal? value) =>
+        value == null ? "—" : "Rp " + value.Value.ToString("#,##0.##", IdFormat);
+
+    private static string FormatNumber(double? value) =>
+        value == null ? "—" : value.Value.ToString("#,##0.##", IdFormat);
+
+    private sealed class EditorModel
+    {
+        public string? NoTran { get; set; } = string.Empty;
+        public string? KdSupplier { get; set; } = string.Empty;
+        public DateTime? Tgl { get; set; }
+        public string? NoBukti { get; set; } = string.Empty;
+        public decimal PotonganHargaBeli { get; set; }
+        public decimal PotonganTambahan { get; set; }
+        public decimal Retur { get; set; }
+        public decimal SudahBayar { get; set; }
+        public int? Top { get; set; }
+        public DateTime? TglJatuhTempo { get; set; }
+        public decimal TotalBiaya { get; set; }
+        public decimal PpnMasukan { get; set; }
+        public List<ItemEditor> Items { get; } = [];
+    }
+
+    private sealed class ItemEditor
+    {
+        public required BarangSearchResult Barang { get; init; }
+        public required BarangDetailDto Detail { get; set; }
+        public double Qty { get; set; }
+        public decimal HargaBeli { get; set; }
+        public decimal Potongan { get; set; }
+        public decimal HargaJual { get; set; }
+
+        public decimal JumlahBeli => (decimal)Qty * HargaBeli - Potongan;
+
+        /// <summary>Jumlah stok yang bertambah di rapi_brg (qty × isi satuan).</summary>
+        public double StokBertambah
+        {
+            get
+            {
+                var factor = Detail.IsiSatuan.GetValueOrDefault(1);
+                if (factor <= 0) factor = 1;
+                return Qty * factor;
+            }
+        }
+    }
+}
