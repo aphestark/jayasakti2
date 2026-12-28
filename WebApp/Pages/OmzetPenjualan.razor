@@ -1,0 +1,195 @@
+@page "/penjualan/omzet"
+@attribute [Authorize]
+@using WebApp.Pages
+@using Syncfusion.Blazor.Charts
+@inject PenjualanService PenjualanApi
+@inject StoreSettings Store
+
+<PageTitle>Omzet Penjualan · @Store.StoreName</PageTitle>
+
+<div class="mb-page">
+    <header class="page-header">
+        <div>
+            <h1 class="page-title">Omzet Penjualan</h1>
+            <p class="page-subtitle">Total penjualan per jenis bayar · hanya transaksi aktif</p>
+        </div>
+    </header>
+
+    <div class="card mb-card">
+        <div class="mb-toolbar omzet-toolbar">
+            <div class="omzet-filter">
+                <label class="omzet-filter-label" for="omzet-from">Dari</label>
+                <input type="date" id="omzet-from" class="login-input omzet-date" @bind="_from" />
+                <label class="omzet-filter-label" for="omzet-to">Sampai</label>
+                <input type="date" id="omzet-to" class="login-input omzet-date" @bind="_to" />
+                <button type="button" class="mb-btn" @onclick="ApplyFilter" disabled="@_loading">Tampilkan</button>
+                <button type="button" class="mb-btn" @onclick="ResetFilter" disabled="@_loading">Semua</button>
+            </div>
+        </div>
+
+        @if (_loading)
+        {
+            <p class="mb-empty">Memuat omzet penjualan...</p>
+        }
+        else if (_error != null)
+        {
+            <p class="mb-empty is-error">@_error</p>
+        }
+        else if (_items.Count == 0)
+        {
+            <p class="mb-empty">Belum ada data omzet untuk rentang tanggal ini.</p>
+        }
+        else
+        {
+            <div class="omzet-chart-wrap">
+                <SfAccumulationChart @ref="_chart"
+                                     Title="Omzet Penjualan per Jenis Bayar"
+                                     Theme="Theme.Bootstrap5"
+                                     Height="420px"
+                                     Width="100%">
+                    <AccumulationChartSeriesCollection>
+                        <AccumulationChartSeries DataSource="ChartItems"
+                                                 XName="Nama"
+                                                 YName="Total"
+                                                 Type="AccumulationType.Pie"
+                                                 Radius="70%"
+                                                 Explode="true"
+                                                 ExplodeAll="false"
+                                                 EnableTooltip="true"
+                                                 TooltipMappingName="TooltipText">
+                            <AccumulationDataLabelSettings Visible="true"
+                                                           Name="Nama"
+                                                           Position="AccumulationLabelPosition.Outside"
+                                                           ShowZero="false">
+                                <AccumulationChartDataLabelFont Size="12px" FontWeight="600"></AccumulationChartDataLabelFont>
+                            </AccumulationDataLabelSettings>
+                        </AccumulationChartSeries>
+                    </AccumulationChartSeriesCollection>
+                    <AccumulationChartLegendSettings Visible="true"
+                                                     Position="LegendPosition.Bottom"
+                                                     Alignment="Alignment.Center"
+                                                     ToggleVisibility="true" />
+                    <AccumulationChartTooltipSettings Enable="true"
+                                                      Format="${point.tooltip}"
+                                                      Header="Omzet" />
+                    <AccumulationChartEvents OnDataLabelRender="OnDataLabelRender" />
+                </SfAccumulationChart>
+            </div>
+            <div class="omzet-summary">
+                <div class="omzet-summary-item">
+                    <span class="omzet-summary-label">Total Omzet</span>
+                    <span class="omzet-summary-value">@FormatRupiah(_items.Sum(i => i.Total))</span>
+                </div>
+                <div class="omzet-summary-item">
+                    <span class="omzet-summary-label">Jumlah Nota</span>
+                    <span class="omzet-summary-value">@_items.Sum(i => i.JumlahNota)</span>
+                </div>
+                <div class="omzet-summary-item">
+                    <span class="omzet-summary-label">Jenis Bayar</span>
+                    <span class="omzet-summary-value">@_items.Count</span>
+                </div>
+            </div>
+            <p class="mb-page-info jb-count">Total @_items.Sum(i => i.JumlahNota) transaksi · omzet @FormatRupiah(_items.Sum(i => i.Total))</p>
+        }
+    </div>
+</div>
+
+@code {
+    private SfAccumulationChart? _chart;
+    private List<OmzetPenjualanItem> _items = [];
+    private DateTime? _from;
+    private DateTime? _to;
+    private DateTime? _appliedFrom;
+    private DateTime? _appliedTo;
+    private string? _error;
+    private bool _loading;
+    private bool _disposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Store.EnsureInitializedAsync();
+        await LoadAsync();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var result = await PenjualanApi.BrowseOmzetAsync(_appliedFrom, _appliedTo);
+            if (_disposed) return;
+
+            if (!result.Success)
+            {
+                _error = result.Error;
+                _items = [];
+            }
+            else
+            {
+                _items = result.Data ?? [];
+            }
+        }
+        finally
+        {
+            if (!_disposed)
+            {
+                _loading = false;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task ApplyFilter()
+    {
+        _appliedFrom = _from;
+        _appliedTo = _to;
+        await LoadAsync();
+    }
+
+    private async Task ResetFilter()
+    {
+        _from = null;
+        _to = null;
+        _appliedFrom = null;
+        _appliedTo = null;
+        await LoadAsync();
+    }
+
+    private void OnDataLabelRender(AccumulationTextRenderEventArgs args)
+    {
+        // Label data menampilkan persentase kontribusi tiap jenis bayar.
+        if (args.Point is { Percentage: > 0 })
+            args.Text = $"{args.Point.Percentage:N1}%";
+    }
+
+    private static readonly System.Globalization.NumberFormatInfo IdFormat = new()
+    {
+        NumberGroupSeparator = ".",
+        NumberDecimalSeparator = ","
+    };
+
+    private static string FormatRupiah(decimal value) =>
+        "Rp " + value.ToString("#,##0.##", IdFormat);
+
+    // Field TooltipText dipakai TooltipMappingName pada seri pie.
+    private sealed class OmzetChartItem
+    {
+        public string Nama { get; set; } = string.Empty;
+        public decimal Total { get; set; }
+        public string TooltipText { get; set; } = string.Empty;
+    }
+
+    private List<OmzetChartItem> ChartItems =>
+        _items.Select(i => new OmzetChartItem
+        {
+            Nama = i.Nama,
+            Total = i.Total,
+            TooltipText = $"{i.Nama}: {FormatRupiah(i.Total)} ({i.JumlahNota} nota)"
+        }).ToList();
+}

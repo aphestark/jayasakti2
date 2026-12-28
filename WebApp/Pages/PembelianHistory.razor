@@ -80,11 +80,6 @@
     </div>
 </div>
 
-@if (_editRow != null)
-{
-    <PembelianEditor Existing="_editRow" OnClose="CloseEditor" OnSaved="OnEdited" />
-}
-
 @if (_detail != null)
 {
     <PembelianDetailModal Detail="_detail" OnClose="CloseDetail" />

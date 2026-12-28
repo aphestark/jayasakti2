@@ -37,10 +37,11 @@ public partial class Penjualan : IDisposable
 
     // ── Nota & item (kiri) ──
     private readonly List<CartItem> _cart = [];
-    private string _invoice = GenerateInvoice();
+    private string _invoice = string.Empty;
     private DateTime _tglJual = DateTime.Today;
-    private string _idCustomer = "RETAIL";
-    private string _kodeSales = "COBA";
+    private string _idCustomer = string.Empty;
+    private List<CustomerDto> _customers = [];
+    private string _kodeSales = string.Empty;
     private sbyte _jenisTran = 1;
     private int? _jenisBayarId;
     private List<JenisBayarDto> _jenisBayar = [];
@@ -61,8 +62,12 @@ public partial class Penjualan : IDisposable
 
     protected override async Task OnInitializedAsync()
     {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        _kodeSales = state.User.Identity?.Name ?? string.Empty;
+
         await Store.EnsureInitializedAsync();
         await LoadJenisBayarAsync();
+        await LoadCustomersAsync();
         await LoadBarangAsync();
     }
 
@@ -94,6 +99,27 @@ public partial class Penjualan : IDisposable
         var result = await JenisBayarApi.BrowseAsync(null, 1, 200);
         if (result.Success && result.Data != null)
             _jenisBayar = result.Data.Items;
+    }
+
+    private async Task LoadCustomersAsync()
+    {
+        var result = await CustomerApi.BrowseAsync(null, 1, 200);
+        if (result.Success && result.Data != null)
+            _customers = result.Data.Items;
+
+        EnsureCustomerOption(_idCustomer);
+    }
+
+    // Pastikan customer yang sedang terpilih ada di daftar (mis. data lama
+    // yang tidak ada lagi di tabel customer) agar dropdown tetap menampilkannya.
+    private void EnsureCustomerOption(string? idCustomer)
+    {
+        var id = idCustomer?.Trim();
+        if (string.IsNullOrEmpty(id)) return;
+        if (_customers.Any(c => string.Equals(c.IdCustomer, id, StringComparison.OrdinalIgnoreCase)))
+            return;
+
+        _customers.Add(new CustomerDto { IdCustomer = id, Nama = id });
     }
 
     // ── Memuat kartu barang ──────────────────────────────────────────
@@ -313,7 +339,7 @@ public partial class Penjualan : IDisposable
         _invoice = data.Invoice;
         _tglJual = data.TglJual;
         _idCustomer = data.IdCustomer;
-        _kodeSales = data.KodeSales;
+        EnsureCustomerOption(_idCustomer);
         _jenisTran = data.JenisTran ?? 1;
         _jenisBayarId = data.JenisBayar;
         _diskon = data.DiskonNota ?? 0;
@@ -398,18 +424,12 @@ public partial class Penjualan : IDisposable
     {
         if (_saving || _cart.Count == 0) return;
 
-        if (string.IsNullOrWhiteSpace(_invoice))
-        {
-            ShowNotice("No. invoice tidak boleh kosong.", error: true);
-            return;
-        }
-
         var state = await AuthStateProvider.GetAuthenticationStateAsync();
         var userId = state.User.Identity?.Name ?? string.Empty;
 
         var request = new CreatePenjualanRequest
         {
-            Invoice = _invoice.Trim(),
+            Invoice = string.Empty,
             TglJual = _tglJual,
             UserId = userId,
             IdCustomer = string.IsNullOrWhiteSpace(_idCustomer) ? "RETAIL" : _idCustomer.Trim(),
@@ -451,21 +471,59 @@ public partial class Penjualan : IDisposable
             }
 
             var savedInvoice = result.Data?.Invoice ?? (_isEdit ? _editInvoice : request.Invoice);
+            var printError = await PrintNota32Async(savedInvoice, request);
             if (_isEdit)
             {
-                _notice = $"Transaksi {savedInvoice} berhasil diubah.";
-                _noticeIsError = false;
+                _notice = printError == null
+                    ? $"Transaksi {savedInvoice} berhasil diubah."
+                    : $"Transaksi {savedInvoice} berhasil diubah, tapi gagal mencetak nota: {printError}";
+                _noticeIsError = printError != null;
                 Navigation.NavigateTo("/penjualan/history");
                 return;
             }
 
-            ShowNotice($"Transaksi {savedInvoice} tersimpan.", error: false);
+            ShowNotice(printError == null
+                ? $"Transaksi {savedInvoice} tersimpan."
+                : $"Transaksi {savedInvoice} tersimpan, tapi gagal mencetak nota: {printError}",
+                error: printError != null);
             ResetNota(navigate: false);
         }
         finally
         {
             _saving = false;
         }
+    }
+
+    private async Task<string?> PrintNota32Async(string invoice, CreatePenjualanRequest request)
+    {
+        var customerName = _customers.FirstOrDefault(c => string.Equals(c.IdCustomer, request.IdCustomer, StringComparison.OrdinalIgnoreCase))?.Nama
+            ?? request.IdCustomer;
+
+        var receipt = new PrintNotaRequest
+        {
+            StoreName = Store.StoreName,
+            Invoice = invoice,
+            Date = request.TglJual.ToString("dd-MM-yyyy HH:mm"),
+            Customer = customerName,
+            Items = request.Details.Select((item, index) => new PrintNotaItem
+            {
+                No = index + 1,
+                Code = item.KodeBrg,
+                Name = _cart.ElementAtOrDefault(index)?.NamaBrg ?? item.KodeBrg,
+                Qty = item.Qty ?? 0,
+                Unit = item.Satuan,
+                Price = item.Harga ?? 0,
+                Total = item.Jumlah ?? 0
+            }).ToList(),
+            Total = request.TotalNota ?? 0,
+            Discount = request.DiskonNota ?? 0,
+            GrandTotal = request.TotalGrand ?? 0,
+            Paid = request.Bayar ?? 0,
+            Change = (request.Bayar ?? 0) - (request.TotalGrand ?? 0)
+        };
+
+        // Cetak langsung ke printer default mesin Backend (tanpa dialog browser).
+        return await PrintApi.PrintNotaAsync(receipt);
     }
 
     private void ResetNota()
@@ -476,7 +534,7 @@ public partial class Penjualan : IDisposable
     private void ResetNota(bool navigate)
     {
         _cart.Clear();
-        _invoice = GenerateInvoice();
+        _invoice = string.Empty;
         _tglJual = DateTime.Today;
         _diskon = 0;
         _bayar = 0;
@@ -494,9 +552,6 @@ public partial class Penjualan : IDisposable
         _notice = message;
         _noticeIsError = error;
     }
-
-    private static string GenerateInvoice() =>
-        $"{DateTime.Now:yyyyMMdd}{Random.Shared.Next(10000, 99999)}";
 
     private static double? ParseDouble(string? value) =>
         double.TryParse(value, NumberStyles.Any, IdFormat, out var result) ? result : null;

@@ -564,30 +564,27 @@
         var sb = new StringBuilder();
 
         sb.AppendLine("[C][B]TOKO RAPI TEKNIK");
-        sb.AppendLine("[C]Jl. Contoh No. 123, Malang");
-        sb.AppendLine("[C]Telp: 0341-000000");
-        sb.AppendLine(new string('-', width));
-        sb.AppendLine($"INV  : {invoice}");
-        sb.AppendLine($"Tgl  : {tglJual:dd/MM/yyyy HH:mm}");
-        sb.AppendLine($"Kasir: {kasir}");
+        sb.AppendLine($"[R]{tglJual:yyyy-MM-dd}");
+        sb.AppendLine($"[R]{tglJual:HH:mm:ss}");
+        sb.AppendLine($"[L]No. {invoice}");
         sb.AppendLine(new string('-', width));
 
         foreach (var item in items)
         {
             sb.AppendLine("[B]" + item.NamaBrg);
-            var qtyLine = $"{item.Qty} x {item.Harga.ToString("#,##0", inv)} ({item.Satuan})";
+            var qtyLine = $"{item.Qty} x {item.Harga.ToString("#,##0", inv)}";
             var subTotal = item.Subtotal.ToString("#,##0", inv).PadLeft(12);
             sb.AppendLine(PadTo(qtyLine, width - 12) + subTotal);
         }
 
         sb.AppendLine(new string('-', width));
-        sb.AppendLine("[B]" + PadTo("Total", width - 12) + total.ToString("#,##0", inv).PadLeft(12));
-        sb.AppendLine(PadTo("Bayar", width - 12) + bayar.ToString("#,##0", inv).PadLeft(12));
+        sb.AppendLine(PadTo($"Total QTY : {items.Sum(i => i.Qty):#,##0}", width - 12) + "");
+        sb.AppendLine(PadTo("Total", width - 12) + total.ToString("#,##0", inv).PadLeft(12));
+        sb.AppendLine(PadTo("Bayar (Cash)", width - 12) + bayar.ToString("#,##0", inv).PadLeft(12));
         sb.AppendLine(PadTo("Kembali", width - 12) + kembalian.ToString("#,##0", inv).PadLeft(12));
         sb.AppendLine(new string('-', width));
-        sb.AppendLine("[C]*** TERIMA KASIH ***");
-        sb.AppendLine("[C]Barang yang sudah dibeli");
-        sb.AppendLine("[C]tidak dapat ditukar/dikembalikan");
+        sb.AppendLine("[C]Terimakasih");
+        sb.AppendLine("[C]atas kepercayaannya");
 
         return sb.ToString();
     }

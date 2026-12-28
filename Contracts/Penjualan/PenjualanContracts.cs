@@ -81,3 +81,14 @@ public class CreatePenjualanDetailRequest
     public double? Coli { get; set; }
     public string CatatanSj { get; set; } = string.Empty;
 }
+
+/// <summary>
+/// Item omzet penjualan per jenis bayar (untuk grafik pie).
+/// </summary>
+public class OmzetPenjualanItem
+{
+    public int? JenisBayarId { get; set; }
+    public string Nama { get; set; } = string.Empty;
+    public decimal Total { get; set; }
+    public int JumlahNota { get; set; }
+}

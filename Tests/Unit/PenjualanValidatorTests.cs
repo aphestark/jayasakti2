@@ -29,12 +29,12 @@ public class PenjualanValidatorTests
     }
 
     [Fact]
-    public void Validate_BlankInvoice_ReturnsError()
+    public void Validate_BlankInvoice_IsAllowed_BecauseInvoiceGeneratedByServer()
     {
         var request = BuildValidRequest();
         request.Invoice = "   ";
 
-        Assert.NotNull(PenjualanValidator.Validate(request));
+        Assert.Null(PenjualanValidator.Validate(request));
     }
 
     [Fact]

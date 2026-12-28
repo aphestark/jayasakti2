@@ -186,3 +186,53 @@ kode supplier dibuat otomatis oleh server (`S` + nomor urut 5 digit) dan
 tidak perlu diketik. Kode supplier dipakai di URL API sehingga tidak boleh
 mengandung spasi atau garis miring.
 
+## 20261228_01_customer.sql
+
+Tabel master customer `customer` baru ada di `jayasakti2` (`idcustomer`,
+`nama`, `alamat`, `telp`). Skrip ini membuat tabel yang sama (dengan
+`idcustomer` sebagai PRIMARY KEY) di database lain, mis. `rapi_db`, agar
+pemetaan EF Core di `Backend/Models/rapi_dbContext.Customer.cs` cocok.
+Skrip memakai `CREATE TABLE IF NOT EXISTS`, jadi tabel `customer` yang sudah
+ada di `jayasakti2` tidak disentuh.
+
+| Kolom | Tipe | Keterangan |
+| --- | --- | --- |
+| `idcustomer` | `varchar(50)` PK | Kode customer, mis. `CS20260001`. |
+| `nama` | `varchar(255)` | Nama customer. |
+| `alamat` | `varchar(255)` | Alamat customer. |
+| `telp` | `varchar(255)` | Telepon customer. |
+
+```powershell
+mysql -h kurniawandavid.my.id -u rapiteknik -p rapi_db < Database\20261228_01_customer.sql
+mysql -h kurniawandavid.my.id -u jayasakti2 -p jayasakti2 < Database\20261228_01_customer.sql
+```
+
+## 20261228_02_tb_kartuhutang.sql
+
+Tabel kartu hutang `tb_kartuhutang` (header pelunasan hutang ke supplier) dan
+`tb_kartuhutang_detail` (nota yang dilunasi) sudah ada di `jayasakti2` serta
+database lama (`pembelian`, `sumberjadi_*`), tetapi belum ada di `rapi_db`.
+Skrip ini membuat kedua tabel dengan struktur yang sama (disalin dari
+`jayasakti2`) di database tujuan. Skrip memakai `CREATE TABLE IF NOT EXISTS`,
+jadi tabel yang sudah ada tidak disentuh dan skrip aman dijalankan berulang.
+
+| Tabel | Kolom | Keterangan |
+| --- | --- | --- |
+| `tb_kartuhutang` | `no_bukti` (PK), `tgl_pelunasan`, `tgl_posting`, `keterangan`, `pembayaran_dengan`, `kode_supplier`, `total_nota_pelunasan`, `total_retur`, `total_potongan`, `total_potongan_percent`, `pembulatan`, `total_pelunasan` | Header bukti pelunasan hutang. |
+| `tb_kartuhutang_detail` | `urut` + `no_bukti` (PK), `no_nota`, `total_nota`, `sudah_bayar`, `sisa_bayar` | Rincian nota yang dilunasi per bukti pelunasan. |
+
+```powershell
+mysql -h kurniawandavid.my.id -u rapiteknik -p rapi_db < Database\20261228_02_tb_kartuhutang.sql
+mysql -h kurniawandavid.my.id -u jayasakti2 -p jayasakti2 < Database\20261228_02_tb_kartuhutang.sql
+```
+
+## API Customer
+
+| Method | Path | Keterangan |
+| --- | --- | --- |
+| `GET` | `/api/customer?page=&pageSize=&search=` | Daftar customer (paging + cari kode/nama/alamat/telp). |
+| `GET` | `/api/customer/{id}` | Detail 1 customer. |
+| `POST` | `/api/customer` | Tambah customer (wajib Bearer token; kode kosong = otomatis, mis. `CS20260002`). |
+| `PUT` | `/api/customer/{id}` | Ubah customer (wajib Bearer token; kode di URL = kode di body). |
+| `DELETE` | `/api/customer/{id}` | Hapus customer (wajib Bearer token). |
+

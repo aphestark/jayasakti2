@@ -7,6 +7,8 @@ namespace WebApp.Pages;
 
 public partial class PembelianHistory : IDisposable
 {
+    [Inject] private NavigationManager Navigation { get; set; } = default!;
+
     private SfGrid<PembelianDto>? _grid;
     private List<PembelianDto> _items = [];
     private string? _error;
@@ -16,7 +18,6 @@ public partial class PembelianHistory : IDisposable
     private bool _deleting;
     private bool _disposed;
 
-    private PembelianDto? _editRow;
     private PembelianDto? _detail;
     private PembelianDto? _deleteTarget;
     private string? _deleteError;
@@ -97,31 +98,10 @@ public partial class PembelianHistory : IDisposable
 
     // ── Edit ─────────────────────────────────────────────────────────
 
-    private async Task OpenEditAsync(PembelianDto row)
+    private void OpenEditAsync(PembelianDto row)
     {
-        // Ambil data terbaru (termasuk detail) sebelum form edit dibuka.
-        var result = await PembelianApi.GetByNoTranAsync(row.NoTran);
-        if (_disposed) return;
-
-        if (!result.Success || result.Data == null)
-        {
-            ShowNotice(result.Error ?? "Data pembelian gagal dimuat.", error: true);
-            return;
-        }
-
-        _editRow = result.Data;
-    }
-
-    private void CloseEditor()
-    {
-        _editRow = null;
-    }
-
-    private async Task OnEdited(PembelianDto? saved)
-    {
-        _editRow = null;
-        ShowNotice($"Pembelian {saved?.NoTran ?? string.Empty} berhasil diubah. Stok dan kartu stok sudah disesuaikan.", error: false);
-        await LoadAsync();
+        if (string.IsNullOrWhiteSpace(row.NoTran)) return;
+        Navigation.NavigateTo($"/pembelian?noTran={Uri.EscapeDataString(row.NoTran)}");
     }
 
     // ── Hapus ────────────────────────────────────────────────────────

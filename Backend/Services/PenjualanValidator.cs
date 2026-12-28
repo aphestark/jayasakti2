@@ -24,13 +24,6 @@ public static class PenjualanValidator
         if (request == null)
             return "Data penjualan tidak valid.";
 
-        var invoice = request.Invoice?.Trim() ?? string.Empty;
-        if (invoice.Length == 0)
-            return "Invoice tidak boleh kosong.";
-        // Kolom nota_retail.invoice varchar(40).
-        if (invoice.Length > 40)
-            return "Invoice maksimal 40 karakter.";
-
         if ((request.UserId?.Trim() ?? string.Empty).Length > 20)
             return "User maksimal 20 karakter.";
         if ((request.IdCustomer?.Trim() ?? string.Empty).Length > 40)

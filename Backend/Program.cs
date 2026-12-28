@@ -88,6 +88,10 @@ builder.Services.AddScoped<IOperatorService, OperatorService>();
 builder.Services.AddScoped<IJenisBayarService, JenisBayarService>();
 builder.Services.AddScoped<IKartuStokService, KartuStokService>();
 builder.Services.AddScoped<IPembelianService, PembelianService>();
+builder.Services.AddScoped<IKartuHutangService, KartuHutangService>();
+builder.Services.AddScoped<ICustomerService, CustomerService>();
+// Cetak nota langsung ke printer default mesin Backend (Windows raw printing).
+builder.Services.AddSingleton<IReceiptPrinter, WindowsRawReceiptPrinter>();
 // Sesi login operator untuk WebApp (token opaque di IMemoryCache).
 builder.Services.AddSingleton<IAuthSessionStore, AuthSessionStore>();
 // Perlindungan login WebApp: captcha penjumlahan + pinalti bertingkat.
@@ -245,6 +249,23 @@ app.MapGet("/api/penjualan", async (
     return Results.Ok(result);
 })
 .WithName("BrowsePenjualan");
+
+/// <summary>
+/// Rekap omzet penjualan per jenis bayar (untuk grafik pie), filter tanggal opsional
+/// </summary>
+app.MapGet("/api/penjualan/omzet", async (
+    DateTime? from,
+    DateTime? to,
+    IPenjualanService penjualanService,
+    ILogger<Program> logger) =>
+{
+    logger.LogDebug("GET /api/penjualan/omzet -> from={From}, to={To}", from, to);
+
+    var result = await penjualanService.OmzetAsync(from, to);
+    return Results.Ok(result);
+})
+.WithName("BrowseOmzetPenjualan");
+
 
 /// <summary>
 /// Mendapatkan satu transaksi penjualan berdasarkan invoice (termasuk detail items)
@@ -594,6 +615,40 @@ app.MapPut("/api/settings/store", async (
     return Results.Ok(info);
 })
 .WithName("UpdateStoreSetting");
+
+// ─── Print Nota Endpoint ───
+// Cetak langsung ke printer default mesin Backend tanpa dialog browser.
+// Wajib login (cookie/Bearer sesi) dan tetap dilindungi X-App-Key.
+
+app.MapPost("/api/print/nota", async (
+    PrintNotaRequest request,
+    HttpRequest httpRequest,
+    IAuthSessionStore sessions,
+    IReceiptPrinter printer,
+    ILogger<Program> logger) =>
+{
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
+    if (operatorInfo == null)
+        return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    if (request == null || string.IsNullOrWhiteSpace(request.Invoice))
+        return Results.BadRequest(new { error = "Data nota tidak valid." });
+
+    var result = await printer.PrintNotaAsync(request);
+    if (!result.Success)
+    {
+        logger.LogWarning("POST /api/print/nota gagal oleh {UserId} -> invoice={Invoice}: {Message}",
+            operatorInfo.UserId, request.Invoice, result.Message);
+        return Results.Json(new { error = result.Message ?? "Gagal mencetak nota." },
+            statusCode: StatusCodes.Status500InternalServerError);
+    }
+
+    logger.LogInformation("POST /api/print/nota sukses oleh {UserId} -> invoice={Invoice}",
+        operatorInfo.UserId, request.Invoice);
+    return Results.Ok(new { message = "Nota dicetak" });
+})
+.WithName("PrintNota");
 
 // ─── Master Barang Endpoints (CRUD) ───
 // CRUD master barang: rapi_brg + rapi_brg_detail (multi satuan, 1 harga)
@@ -1264,6 +1319,174 @@ app.MapDelete("/api/pembelian/{noTran}", async (
 })
 .WithName("DeletePembelian");
 
+// ─── Kartu Hutang Endpoints ───
+// Pembayaran tagihan pembelian pada tabel tb_kartuhutang + tb_kartuhutang_detail.
+// Simpan pembayaran mengurangi sisa_hutang dan menambah sudah_bayar di tb_beli.
+// Mutasi (POST) wajib sesi login.
+
+app.MapGet("/api/kartuhutang", async (
+    string? search,
+    int page,
+    int pageSize,
+    IKartuHutangService service,
+    ILogger<Program> logger) =>
+{
+    if (page <= 0) page = 1;
+    if (pageSize <= 0) pageSize = 20;
+
+    logger.LogDebug("GET /api/kartuhutang -> search={Search}, page={Page}, pageSize={PageSize}",
+        search, page, pageSize);
+
+    var result = await service.BrowseAsync(search, page, pageSize);
+    return Results.Ok(result);
+})
+.WithName("BrowseKartuHutang");
+
+app.MapGet("/api/kartuhutang/nota", async (
+    string kodeSupplier,
+    IKartuHutangService service,
+    ILogger<Program> logger) =>
+{
+    logger.LogDebug("GET /api/kartuhutang/nota -> supplier={Supplier}", kodeSupplier);
+
+    var result = await service.GetNotaBelumLunasAsync(kodeSupplier);
+    return Results.Ok(result);
+})
+.WithName("GetNotaBelumLunas");
+
+app.MapGet("/api/kartuhutang/{noBukti}", async (
+    string noBukti,
+    IKartuHutangService service) =>
+{
+    var result = await service.GetByNoBuktiAsync(noBukti);
+    if (result == null)
+        return Results.NotFound(new { error = $"Bukti pelunasan '{noBukti}' tidak ditemukan" });
+
+    return Results.Ok(result);
+})
+.WithName("GetKartuHutangByNoBukti");
+
+app.MapPost("/api/kartuhutang", async (
+    CreateKartuHutangRequest request,
+    HttpRequest httpRequest,
+    IAuthSessionStore sessions,
+    IKartuHutangService service,
+    ILogger<Program> logger) =>
+{
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
+    if (operatorInfo == null)
+        return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    logger.LogDebug("POST /api/kartuhutang -> supplier={Supplier}, nota={NotaCount}",
+        request.KodeSupplier, request.Details?.Count ?? 0);
+
+    var result = await service.CreateAsync(request);
+    if (result.Status == KartuHutangSaveStatus.Ok && result.Data != null)
+    {
+        logger.LogInformation("POST /api/kartuhutang sukses oleh {UserId} -> no_bukti={NoBukti}",
+            operatorInfo.UserId, result.Data.NoBukti);
+        return Results.Created($"/api/kartuhutang/{Uri.EscapeDataString(result.Data.NoBukti)}", result.Data);
+    }
+
+    return MapKartuHutangSaveResult(result);
+})
+.WithName("CreateKartuHutang");
+
+// ─── Customer Endpoints (CRUD) ───
+// CRUD master customer pada tabel customer. Mutasi wajib Bearer token sesi.
+
+app.MapGet("/api/customer", async (
+    string? search,
+    int page,
+    int pageSize,
+    ICustomerService service,
+    ILogger<Program> logger) =>
+{
+    if (page <= 0) page = 1;
+    if (pageSize <= 0) pageSize = 20;
+
+    logger.LogDebug("GET /api/customer -> search={Search}, page={Page}, pageSize={PageSize}",
+        search, page, pageSize);
+
+    var result = await service.BrowseAsync(search, page, pageSize);
+    return Results.Ok(result);
+})
+.WithName("BrowseCustomer");
+
+app.MapGet("/api/customer/{id}", async (
+    string id,
+    ICustomerService service) =>
+{
+    var result = await service.GetByIdAsync(id);
+    if (result == null)
+        return Results.NotFound(new { error = $"Customer '{id}' tidak ditemukan" });
+
+    return Results.Ok(result);
+})
+.WithName("GetCustomerById");
+
+app.MapPost("/api/customer", async (
+    CustomerRequest request,
+    HttpRequest httpRequest,
+    IAuthSessionStore sessions,
+    ICustomerService service,
+    ILogger<Program> logger) =>
+{
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
+    if (operatorInfo == null)
+        return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    logger.LogDebug("POST /api/customer -> id={IdCustomer}", request.IdCustomer);
+
+    var result = await service.CreateAsync(request);
+    // Kode bisa otomatis dibuat server; pakai kode hasil (bukan dari body)
+    // untuk header Location.
+    return MapCustomerSaveResult(result,
+        createdId: result.CreatedId ?? request.IdCustomer?.Trim() ?? string.Empty);
+})
+.WithName("CreateCustomer");
+
+app.MapPut("/api/customer/{id}", async (
+    string id,
+    CustomerRequest request,
+    HttpRequest httpRequest,
+    IAuthSessionStore sessions,
+    ICustomerService service,
+    ILogger<Program> logger) =>
+{
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
+    if (operatorInfo == null)
+        return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    logger.LogDebug("PUT /api/customer/{IdCustomer}", id);
+
+    var result = await service.UpdateAsync(id, request);
+    return MapCustomerSaveResult(result);
+})
+.WithName("UpdateCustomer");
+
+app.MapDelete("/api/customer/{id}", async (
+    string id,
+    HttpRequest httpRequest,
+    IAuthSessionStore sessions,
+    ICustomerService service,
+    ILogger<Program> logger) =>
+{
+    var operatorInfo = sessions.GetSession(ReadSessionToken(httpRequest));
+    if (operatorInfo == null)
+        return Results.Json(new { error = "Sesi tidak valid atau sudah kedaluwarsa" },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    logger.LogDebug("DELETE /api/customer/{IdCustomer}", id);
+
+    var result = await service.DeleteAsync(id);
+    return MapCustomerSaveResult(result);
+})
+.WithName("DeleteCustomer");
+
 app.Run();
 
 /// <summary>
@@ -1295,6 +1518,23 @@ static IResult MapPembelianSaveResult(PembelianSaveResult result)
         PembelianSaveStatus.ValidationFailed => Results.BadRequest(new { error = result.Error }),
         PembelianSaveStatus.NotFound => Results.NotFound(new { error = result.Error }),
         PembelianSaveStatus.Conflict => Results.Conflict(new { error = result.Error }),
+        _ => Results.Json(new { error = string.IsNullOrEmpty(result.Error) ? "Gagal menyimpan data." : result.Error },
+            statusCode: StatusCodes.Status500InternalServerError)
+    };
+}
+
+/// <summary>
+/// Memetakan hasil simpan kartu hutang ke respons HTTP
+/// (400 validasi / 404 tidak ada / 409 konflik / 500 gagal).
+/// </summary>
+static IResult MapKartuHutangSaveResult(KartuHutangSaveResult result)
+{
+    return result.Status switch
+    {
+        KartuHutangSaveStatus.Ok => Results.Ok(new { message = "Tersimpan" }),
+        KartuHutangSaveStatus.ValidationFailed => Results.BadRequest(new { error = result.Error }),
+        KartuHutangSaveStatus.NotFound => Results.NotFound(new { error = result.Error }),
+        KartuHutangSaveStatus.Conflict => Results.Conflict(new { error = result.Error }),
         _ => Results.Json(new { error = string.IsNullOrEmpty(result.Error) ? "Gagal menyimpan data." : result.Error },
             statusCode: StatusCodes.Status500InternalServerError)
     };
@@ -1370,6 +1610,26 @@ static IResult MapSupplierSaveResult(SupplierSaveResult result, string? createdI
         SupplierSaveStatus.ValidationFailed => Results.BadRequest(new { error = result.Error }),
         SupplierSaveStatus.NotFound => Results.NotFound(new { error = result.Error }),
         SupplierSaveStatus.Conflict => Results.Conflict(new { error = result.Error }),
+        _ => Results.Json(new { error = string.IsNullOrEmpty(result.Error) ? "Gagal menyimpan data." : result.Error },
+            statusCode: StatusCodes.Status500InternalServerError)
+    };
+}
+
+/// <summary>
+/// Memetakan hasil simpan customer ke respons HTTP
+/// (400 validasi / 404 tidak ada / 409 konflik / 500 gagal).
+/// </summary>
+static IResult MapCustomerSaveResult(CustomerSaveResult result, string? createdId = null)
+{
+    return result.Status switch
+    {
+        CustomerSaveStatus.Ok => createdId == null
+            ? Results.Ok(new { message = "Tersimpan" })
+            : Results.Created($"/api/customer/{Uri.EscapeDataString(createdId)}", new { message = "Tersimpan" }),
+
+        CustomerSaveStatus.ValidationFailed => Results.BadRequest(new { error = result.Error }),
+        CustomerSaveStatus.NotFound => Results.NotFound(new { error = result.Error }),
+        CustomerSaveStatus.Conflict => Results.Conflict(new { error = result.Error }),
         _ => Results.Json(new { error = string.IsNullOrEmpty(result.Error) ? "Gagal menyimpan data." : result.Error },
             statusCode: StatusCodes.Status500InternalServerError)
     };

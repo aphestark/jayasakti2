@@ -56,4 +56,10 @@ public interface IPenjualanService
     /// sebesar selisih qty keluar dalam satuan terkecil (data lama vs baru).
     /// </summary>
     Task<PenjualanSaveResult> UpdateAsync(string invoice, CreatePenjualanRequest request);
+
+    /// <summary>
+    /// Rekap omzet penjualan (total grand + jumlah nota) per jenis bayar,
+    /// hanya nota aktif (status_data = 1), dengan filter tanggal opsional.
+    /// </summary>
+    Task<List<OmzetPenjualanItem>> OmzetAsync(DateTime? from, DateTime? to);
 }

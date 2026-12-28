@@ -2,89 +2,239 @@
 @attribute [Authorize]
 @using WebApp.Pages
 @inject PembelianService PembelianApi
+@inject BarangService BarangApi
+@inject SupplierService SupplierApi
 @inject StoreSettings Store
 
-<PageTitle>Transaksi Pembelian · @Store.StoreName</PageTitle>
+<PageTitle>@(_isEdit ? "Ubah Pembelian" : "Transaksi Pembelian") · @Store.StoreName</PageTitle>
 
-<div class="mb-page">
+<div class="pj-page">
     <header class="page-header">
         <div>
-            <h1 class="page-title">Transaksi Pembelian</h1>
-            <p class="page-subtitle">Catat pembelian barang (tb_beli &amp; tb_detail_beli) · stok barang bertambah otomatis</p>
+            <h1 class="page-title">@(_isEdit ? "Ubah Pembelian" : "Transaksi Pembelian")</h1>
+            <p class="page-subtitle">
+                @(_isEdit
+                    ? "Edit transaksi pembelian yang sudah ada: stok & kartu stok ikut disesuaikan"
+                    : "Buat transaksi pembelian baru: pilih barang di kanan, isi item & pembayaran di kiri")
+            </p>
         </div>
-        <button type="button" class="btn btn-primary" @onclick="OpenCreate">+ Tambah Pembelian</button>
     </header>
 
     @if (!string.IsNullOrEmpty(_notice))
     {
-        <div class="settings-alert @(_noticeIsError ? "is-error" : "is-success")" role="status">
-            @_notice
-        </div>
+        <div class="settings-alert @(_noticeIsError ? "is-error" : "is-success")" role="status">@_notice</div>
     }
 
-    <div class="card mb-card">
-        @if (_loading)
-        {
-            <p class="mb-empty">Memuat data pembelian…</p>
-        }
-        else if (_error != null)
-        {
-            <p class="mb-empty is-error">@_error</p>
-        }
-        else
-        {
-            <SfGrid @ref="_grid"
-                    TValue="PembelianDto"
-                    DataSource="_items"
-                    AllowPaging="true"
-                    AllowSorting="true"
-                    AllowFiltering="true"
-                    AllowSelection="true"
-                    AllowSearch="true"
-                    ShowColumnChooser="true"
-                    Toolbar="@(_toolbarItems)">
-                <SfSelectionSettings Type="SelectionType.Single" Mode="SelectionMode.Row" />
-                <SfSearchSettings Key="" />
-                <SfPageSettings PageSizes="@(new[] { "10", "20", "50", "100" })" PageSize="20" />
-                <SfFilterSettings Type="FilterType.Menu" />
-                <SfGridEvents TValue="PembelianDto" OnToolbarClick="OnToolbarClick" />
-                <GridColumns>
-                    <GridColumn Field="@nameof(PembelianDto.NoTran)" HeaderText="No Transaksi" Width="170" IsPrimaryKey="true" />
-                    <GridColumn Field="@nameof(PembelianDto.Tgl)" HeaderText="Tanggal" Width="160" Format="dd-MM-yyyy HH:mm" />
-                    <GridColumn Field="@nameof(PembelianDto.KdSupplier)" HeaderText="Supplier" Width="150" />
-                    <GridColumn Field="@nameof(PembelianDto.NoBukti)" HeaderText="No Bukti" Width="140" />
-                    <GridColumn Field="@nameof(PembelianDto.Jumlah)" HeaderText="Jumlah" Width="130" Format="N2" TextAlign="TextAlign.Right" />
-                    <GridColumn Field="@nameof(PembelianDto.TotalBeli)" HeaderText="Total Beli" Width="130" Format="N2" TextAlign="TextAlign.Right" />
-                    <GridColumn Field="@nameof(PembelianDto.SisaHutang)" HeaderText="Sisa Hutang" Width="130" Format="N2" TextAlign="TextAlign.Right" />
-                    <GridColumn Width="110" AllowSorting="false" AllowFiltering="false" AllowSearching="false" HeaderText="Aksi">
-                        <Template>
-                            @{
-                                var row = (context as PembelianDto);
-                                if (row != null)
-                                {
-                                    <div class="sp-actions">
-                                        <button type="button" class="mb-btn" @onclick="() => OpenDetailAsync(row)">Detail</button>
-                                    </div>
-                                }
+    <div class="pj-layout">
+        @* ── Kiri: nota & item pembelian ──────────────────────────────── *@
+        <section class="card pj-card pj-nota">
+            <h2 class="card-title">Nota</h2>
+
+            <div class="pj-form-grid">
+                <label>No. Transaksi
+                    <input class="login-input" @bind="_noTran" maxlength="40" placeholder="Kosong = otomatis" disabled="@_isEdit" />
+                </label>
+                <div class="pj-field">
+                    <span>Supplier</span>
+                    <SfDropDownList TValue="string" TItem="SupplierDto"
+                                    DataSource="@_suppliers"
+                                    @bind-Value="_kdSupplier"
+                                    Placeholder="Pilih supplier"
+                                    Width="100%"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    FilterBarPlaceholder="Cari supplier...">
+                        <DropDownListFieldSettings Text="@nameof(SupplierDto.Supplier)" Value="@nameof(SupplierDto.IdSupplier)" />
+                    </SfDropDownList>
+                </div>
+                <label>Tgl. Beli
+                    <input type="datetime-local" class="login-input" @bind="_tgl" />
+                </label>
+                <label>No. Bukti
+                    <input class="login-input" @bind="_noBukti" maxlength="50" placeholder="mis. BS/001" />
+                </label>
+                <label>TOP (hari)
+                    <input type="number" min="0" class="login-input" @bind="_top" @bind:after="HitungJatuhTempo" />
+                </label>
+                <label>Tgl. Jatuh Tempo
+                    <input type="date" class="login-input" @bind="_tglJatuhTempo" />
+                </label>
+                <label>Potongan Harga Beli
+                    <input type="number" step="any" min="0" class="login-input" @bind="_potonganHargaBeli" />
+                </label>
+                <label>Potongan Tambahan
+                    <input type="number" step="any" min="0" class="login-input" @bind="_potonganTambahan" />
+                </label>
+                <label>Total Biaya
+                    <input type="number" step="any" min="0" class="login-input" @bind="_totalBiaya" />
+                </label>
+                <label>PPN Masukan
+                    <input type="number" step="any" min="0" class="login-input" @bind="_ppnMasukan" />
+                </label>
+                <label>Retur
+                    <input type="number" step="any" min="0" class="login-input" @bind="_retur" />
+                </label>
+                <label>Sudah Bayar
+                    <input type="number" step="any" min="0" class="login-input" @bind="_sudahBayar" />
+                </label>
+            </div>
+
+            <h3 class="mb-section-title">Item Pembelian (@_cart.Count)</h3>
+            @if (_cart.Count == 0)
+            {
+                <p class="mb-empty">Belum ada item. Klik "+ Tambah" pada kartu barang di kanan.</p>
+            }
+            else
+            {
+                <div class="pj-table-wrap">
+                    <table class="pj-table">
+                        <thead>
+                            <tr>
+                                <th>Barang</th>
+                                <th>Satuan</th>
+                                <th>Qty</th>
+                                <th>Harga Beli</th>
+                                <th>Potongan</th>
+                                <th>Harga Jual</th>
+                                <th>Jumlah Beli</th>
+                                <th>Stok Bertambah</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var (item, index) in _cart.Select((c, i) => (c, i)))
+                            {
+                                <tr>
+                                    <td>
+                                        <span class="pj-item-nama">@item.Barang.NamaBrg</span>
+                                        <span class="mb-code">@item.Barang.KodeBrg</span>
+                                    </td>
+                                    <td>
+                                        <select class="login-input pj-satuan-select"
+                                                @onchange="e => ChangeSatuan(item, e.Value?.ToString())">
+                                            @foreach (var d in item.Barang.Details)
+                                            {
+                                                <option value="@d.Id" selected="@(d.Id == item.Detail.Id)">
+                                                    @d.Satuan
+                                                </option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <input type="number" step="any" min="0" class="login-input pj-qty-input"
+                                               value="@item.Qty" @onchange="e => ChangeQty(item, e.Value?.ToString())" />
+                                    </td>
+                                    <td>
+                                        <input type="number" step="any" min="0" class="login-input pj-qty-input"
+                                               value="@item.HargaBeli" @onchange="e => item.HargaBeli = ParseDecimal(e.Value?.ToString()) ?? 0" />
+                                    </td>
+                                    <td>
+                                        <input type="number" step="any" min="0" class="login-input pj-qty-input"
+                                               value="@item.Potongan" @onchange="e => item.Potongan = ParseDecimal(e.Value?.ToString()) ?? 0" />
+                                    </td>
+                                    <td>
+                                        <input type="number" step="any" min="0" class="login-input pj-qty-input"
+                                               value="@item.HargaJual" @onchange="e => item.HargaJual = ParseDecimal(e.Value?.ToString()) ?? 0" />
+                                    </td>
+                                    <td class="pj-jumlah">@FormatRupiah(item.JumlahBeli)</td>
+                                    <td class="pj-jumlah">@FormatNumber(item.StokBertambah)</td>
+                                    <td>
+                                        <button type="button" class="mb-btn mb-btn-danger" @onclick="() => RemoveItem(index)">✕</button>
+                                    </td>
+                                </tr>
                             }
-                        </Template>
-                    </GridColumn>
-                </GridColumns>
-                <SfEmptyDataTemplate>
-                    <span>Belum ada transaksi pembelian. Klik "Tambah Pembelian" untuk mencatat.</span>
-                </SfEmptyDataTemplate>
-            </SfGrid>
-            <p class="mb-page-info jb-count">Total @_items.Count transaksi</p>
-        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            <dl class="pj-totals">
+                <div><dt>Jumlah</dt><dd>@FormatRupiah(TotalJumlah)</dd></div>
+                <div><dt>Nilai Netto</dt><dd>@FormatRupiah(NilaiNetto)</dd></div>
+                <div><dt>Total Beli</dt><dd>@FormatRupiah(TotalBeli)</dd></div>
+                <div><dt>Sisa Hutang</dt><dd>@FormatRupiah(SisaHutang)</dd></div>
+            </dl>
+
+            <div class="pj-actions">
+                <button type="button" class="btn btn-secondary" @onclick="ResetNota">
+                    @(_isEdit ? "Batal Edit" : "Nota Baru")
+                </button>
+                <button type="button" class="btn btn-primary" disabled="@(_saving || _cart.Count == 0)" @onclick="SaveAsync">
+                    @(_saving ? "Menyimpan..." : (_isEdit ? "Simpan Perubahan" : "Simpan Pembelian"))
+                </button>
+            </div>
+        </section>
+
+        @* ── Kanan: kartu barang + pencarian ─────────────────────────── *@
+        <aside class="card pj-card pj-barang">
+            <h2 class="card-title">Barang</h2>
+            <input class="login-input pj-search"
+                   placeholder="Cari nama barang… (otomatis)"
+                   value="@_search"
+                   @oninput="OnSearchInput"
+                   @onkeydown="OnSearchKeyDownAsync" />
+
+            @if (_loading)
+            {
+                <p class="mb-empty">Memuat data barang…</p>
+            }
+            else if (_error != null)
+            {
+                <p class="mb-empty is-error">@_error</p>
+            }
+            else if (_items.Count == 0)
+            {
+                <p class="mb-empty">Tidak ada barang yang cocok.</p>
+            }
+            else
+            {
+                <div class="pj-grid">
+                    @foreach (var item in _items)
+                    {
+                        <article class="mb-product-card pj-product-card">
+                            <div class="mb-product-photo">
+                                @if (!string.IsNullOrWhiteSpace(item.Foto))
+                                {
+                                    <img src="@GetFotoSrc(item.Foto)" alt="Foto @item.NamaBrg" loading="lazy" />
+                                }
+                                else
+                                {
+                                    <span class="mb-photo-placeholder" aria-label="Tidak ada foto">📦</span>
+                                }
+                            </div>
+                            <div class="mb-product-body">
+                                <div class="mb-product-topline">
+                                    <span class="mb-code">@item.KodeBrg</span>
+                                    <span class="mb-stock">Stok @FormatNumber(item.Stok)</span>
+                                </div>
+                                <h3 class="mb-nama">@item.NamaBrg</h3>
+                                <div class="mb-meta">@BuildMeta(item)</div>
+                                <div class="mb-product-prices">
+                                    @foreach (var d in item.Details.Take(3))
+                                    {
+                                        <div class="mb-product-price-row">
+                                            <span class="mb-satuan-chip">@d.Satuan</span>
+                                            <span class="mb-price-levels">
+                                                <span class="mb-level-label">Beli @FormatRupiah(d.Hpp)</span>
+                                                <span class="mb-level-label">Jual @FormatRupiah(d.Harga)</span>
+                                            </span>
+                                        </div>
+                                    }
+                                    @if (item.Details.Count == 0)
+                                    {
+                                        <span class="mb-meta">Belum ada harga satuan</span>
+                                    }
+                                </div>
+                                <div class="mb-product-actions">
+                                    <button type="button" class="btn btn-primary pj-add-btn"
+                                            disabled="@(item.Details.Count == 0)"
+                                            @onclick="() => AddBarang(item)">+ Tambah</button>
+                                </div>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </aside>
     </div>
 </div>
-
-@if (_editorOpen)
-{
-    <PembelianEditor OnClose="CloseEditor" OnSaved="OnEditorSaved" />
-}
-
-@if (_detail != null)
-{
-    <PembelianDetailModal Detail="_detail" OnClose="CloseDetail" />
-}

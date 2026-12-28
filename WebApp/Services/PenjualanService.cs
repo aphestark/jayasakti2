@@ -38,6 +38,15 @@ public class PenjualanService
         SendAsync<CreatePenjualanRequest, PenjualanResult>(HttpMethod.Put,
             $"/api/penjualan/{Uri.EscapeDataString(invoice)}", request);
 
+    public Task<PenjualanApiResult<List<OmzetPenjualanItem>>> BrowseOmzetAsync(DateTime? from, DateTime? to)
+    {
+        var query = new List<string>();
+        if (from.HasValue) query.Add($"from={Uri.EscapeDataString(from.Value.ToString("yyyy-MM-dd"))}");
+        if (to.HasValue) query.Add($"to={Uri.EscapeDataString(to.Value.ToString("yyyy-MM-dd"))}");
+        var url = "/api/penjualan/omzet" + (query.Count > 0 ? "?" + string.Join("&", query) : string.Empty);
+        return SendAsync<object, List<OmzetPenjualanItem>>(HttpMethod.Get, url);
+    }
+
     private async Task<PenjualanApiResult<TResponse>> SendAsync<TRequest, TResponse>(
         HttpMethod method, string url, TRequest? body = default)
     {

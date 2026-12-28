@@ -32,11 +32,14 @@ builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<WebApp.Services.MasterBarangService>();
 builder.Services.AddScoped<WebApp.Services.BarangService>();
 builder.Services.AddScoped<WebApp.Services.PenjualanService>();
+builder.Services.AddScoped<PrintService>();
 builder.Services.AddScoped<WebApp.Services.SupplierService>();
 builder.Services.AddScoped<WebApp.Services.OperatorService>();
 builder.Services.AddScoped<WebApp.Services.JenisBayarService>();
+builder.Services.AddScoped<WebApp.Services.CustomerService>();
 builder.Services.AddScoped<WebApp.Services.KartuStokService>();
 builder.Services.AddScoped<WebApp.Services.PembelianService>();
+builder.Services.AddScoped<WebApp.Services.KartuHutangService>();
 builder.Services.AddScoped<AuthenticationStateProvider, TokenAuthenticationStateProvider>();
 
 // Identitas toko/aplikasi (nama toko bisa diubah dari halaman Pengaturan).

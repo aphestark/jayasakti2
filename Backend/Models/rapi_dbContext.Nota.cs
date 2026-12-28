@@ -45,7 +45,7 @@ public partial class rapi_dbContext
             entity.Property(e => e.total_hpp).HasPrecision(30);
             entity.Property(e => e.bayar).HasPrecision(30);
             entity.Property(e => e.jenis_tran).HasColumnType("tinyint(4)");
-            entity.Property(e => e.jenis_bayar).HasColumnType("int(11)");
+            entity.Property(e => e.jenis_bayar).HasMaxLength(50);
             entity.Property(e => e.status_lunas).HasColumnType("tinyint(4)");
             entity.Property(e => e.status_data).HasColumnType("tinyint(4)");
         });

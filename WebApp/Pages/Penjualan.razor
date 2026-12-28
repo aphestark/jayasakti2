@@ -3,7 +3,9 @@
 @inject BarangService BarangApi
 @inject MasterBarangService MasterBarangApi
 @inject PenjualanService PenjualanApi
+@inject PrintService PrintApi
 @inject JenisBayarService JenisBayarApi
+@inject CustomerService CustomerApi
 @inject StoreSettings Store
 
 <PageTitle>@(_isEdit ? "Ubah Penjualan" : "Penjualan") · @Store.StoreName</PageTitle>
@@ -31,17 +33,27 @@
             <h2 class="card-title">Nota</h2>
 
             <div class="pj-form-grid">
-                <label>No. Invoice *
-                    <input class="login-input" @bind="_invoice" maxlength="40" disabled="@_isEdit" />
+                <label>No. Invoice
+                    <input class="login-input" value="@( _isEdit ? _invoice : "Otomatis saat disimpan" )" disabled />
                 </label>
                 <label>Tgl. Jual
                     <input type="date" class="login-input" @bind="_tglJual" />
                 </label>
-                <label>Customer
-                    <input class="login-input" @bind="_idCustomer" maxlength="40" placeholder="RETAIL" />
-                </label>
+                <div class="pj-field">
+                    <span>Customer</span>
+                    <SfDropDownList TValue="string" TItem="CustomerDto"
+                                    DataSource="@_customers"
+                                    @bind-Value="_idCustomer"
+                                    Placeholder="Pilih customer"
+                                    Width="100%"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    FilterBarPlaceholder="Cari customer...">
+                        <DropDownListFieldSettings Text="@nameof(CustomerDto.Nama)" Value="@nameof(CustomerDto.IdCustomer)" />
+                    </SfDropDownList>
+                </div>
                 <label>Kode Sales
-                    <input class="login-input" @bind="_kodeSales" maxlength="20" placeholder="COBA" />
+                    <input class="login-input" value="@_kodeSales" maxlength="20" disabled />
                 </label>
                 <label>Jenis Transaksi
                     <select class="login-input" @bind="_jenisTran">

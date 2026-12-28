@@ -43,6 +43,9 @@
             }
         };
 
+        // Cetak nota penjualan langsung ke printer default mesin Backend
+        // (POST /api/print/nota). Tidak ada window.open maupun dialog cetak browser.
+
         // Unduh file dari data Base64 (dipakai untuk download template Excel).
         window.downloadFileFromBase64 = function (fileName, base64) {
             const binary = atob(base64);

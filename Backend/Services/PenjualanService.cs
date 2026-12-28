@@ -40,19 +40,60 @@ public class PenjualanService : IPenjualanService
         return Map(header, details);
     }
 
+    public async Task<List<OmzetPenjualanItem>> OmzetAsync(DateTime? from, DateTime? to)
+    {
+        var query = _db.nota_retail.AsNoTracking()
+            .Where(n => n.status_data == 1
+                && (!from.HasValue || n.tgl_jual >= from.Value)
+                && (!to.HasValue || n.tgl_jual < to.Value.AddDays(1)));
+        var rows = await query
+            .GroupBy(n => n.jenis_bayar)
+            .Select(g => new
+            {
+                JenisBayar = g.Key,
+                Total = g.Sum(x => x.total_grand ?? 0m),
+                JumlahNota = g.Count()
+            })
+            .ToListAsync();
+
+        var ids = rows
+            .Select(r => int.TryParse(r.JenisBayar, out var id) ? id : (int?)null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+        var names = await _db.jenis_bayar.AsNoTracking()
+            .Where(j => ids.Contains(j.id))
+            .ToDictionaryAsync(j => j.id, j => j.name);
+
+        return rows
+            .Select(r =>
+            {
+                var id = int.TryParse(r.JenisBayar, out var parsed) ? parsed : (int?)null;
+                var nama = id.HasValue && names.TryGetValue(id.Value, out var name)
+                    ? name
+                    : "(Tidak diketahui)";
+                return new OmzetPenjualanItem { JenisBayarId = id, Nama = nama, Total = r.Total, JumlahNota = r.JumlahNota };
+            })
+            .OrderByDescending(i => i.Total)
+            .ToList();
+    }
+
     public async Task<PenjualanSaveResult> CreateAsync(CreatePenjualanRequest request)
     {
         var validationError = PenjualanValidator.Validate(request);
         if (validationError != null)
             return PenjualanSaveResult.Validation(validationError);
 
-        var invoice = request.Invoice.Trim();
-        if (await _db.nota_retail.AnyAsync(n => n.invoice == invoice))
-            return PenjualanSaveResult.Conflict($"Invoice '{invoice}' sudah ada");
-
-        await using var transaction = await _db.Database.BeginTransactionAsync();
+        // Semua pembuatan invoice, header, detail, dan mutasi stok berada dalam
+        // satu transaksi database. Invoice client tidak pernah dipercaya.
+        await using var transaction = await _db.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable);
+        var committed = false;
+        var invoice = string.Empty;
         try
         {
+            invoice = await GenerateInvoiceAsync(request.TglJual);
             var header = new nota_retail
             {
                 invoice = invoice, tgl_jual = request.TglJual, user_id = request.UserId,
@@ -60,7 +101,7 @@ public class PenjualanService : IPenjualanService
                 kode_sales = string.IsNullOrWhiteSpace(request.KodeSales) ? "COBA" : request.KodeSales.Trim(),
                 total_nota = request.TotalNota, diskon_nota = request.DiskonNota, total_grand = request.TotalGrand,
                 total_hpp = request.TotalHpp, bayar = request.Bayar, jenis_tran = request.JenisTran,
-                jenis_bayar = request.JenisBayar, status_lunas = request.StatusLunas, status_data = request.StatusData
+                jenis_bayar = request.JenisBayar?.ToString(System.Globalization.CultureInfo.InvariantCulture), status_lunas = request.StatusLunas, status_data = request.StatusData
             };
             _db.nota_retail.Add(header);
 
@@ -99,6 +140,7 @@ public class PenjualanService : IPenjualanService
 
             await _db.SaveChangesAsync();
             await transaction.CommitAsync();
+            committed = true;
 
             _logger.LogInformation(
                 "Penjualan dibuat: {Invoice}, item={ItemCount}, total={Total}",
@@ -109,7 +151,8 @@ public class PenjualanService : IPenjualanService
         }
         catch (Exception ex)
         {
-            await transaction.RollbackAsync();
+            if (!committed)
+                await transaction.RollbackAsync();
             _logger.LogError(ex, "Gagal menyimpan penjualan {Invoice}", invoice);
             return PenjualanSaveResult.Failed("Gagal menyimpan transaksi penjualan.");
         }
@@ -193,7 +236,7 @@ public class PenjualanService : IPenjualanService
             header.total_hpp = request.TotalHpp;
             header.bayar = request.Bayar;
             header.jenis_tran = request.JenisTran;
-            header.jenis_bayar = request.JenisBayar;
+            header.jenis_bayar = request.JenisBayar?.ToString(System.Globalization.CultureInfo.InvariantCulture);
             header.status_lunas = request.StatusLunas;
             header.status_data = request.StatusData;
 
@@ -218,6 +261,23 @@ public class PenjualanService : IPenjualanService
             _logger.LogError(ex, "Gagal mengubah penjualan {Invoice}", key);
             return PenjualanSaveResult.Failed("Gagal mengubah transaksi penjualan.");
         }
+    }
+
+    private async Task<string> GenerateInvoiceAsync(DateTime tglJual)
+    {
+        var prefix = tglJual.ToString("yyyyMMdd");
+        var maxInvoice = await _db.nota_retail
+            .Where(n => n.invoice.StartsWith(prefix))
+            .OrderByDescending(n => n.invoice)
+            .Select(n => n.invoice)
+            .FirstOrDefaultAsync();
+
+        var next = 1;
+        if (!string.IsNullOrEmpty(maxInvoice) && maxInvoice.Length > prefix.Length &&
+            int.TryParse(maxInvoice[prefix.Length..], out var last))
+            next = last + 1;
+
+        return prefix + next.ToString("D5");
     }
 
     private void AddDetails(string invoice, IEnumerable<CreatePenjualanDetailRequest> details)
@@ -283,7 +343,8 @@ public class PenjualanService : IPenjualanService
     {
         Invoice = h.invoice, TglJual = h.tgl_jual, UserId = h.user_id ?? string.Empty, IdCustomer = h.id_customer ?? string.Empty,
         KodeSales = h.kode_sales ?? string.Empty, TotalNota = h.total_nota, DiskonNota = h.diskon_nota, TotalGrand = h.total_grand,
-        TotalHpp = h.total_hpp, Bayar = h.bayar, JenisTran = h.jenis_tran, JenisBayar = h.jenis_bayar,
+        TotalHpp = h.total_hpp, Bayar = h.bayar, JenisTran = h.jenis_tran,
+        JenisBayar = int.TryParse(h.jenis_bayar, out var jenisBayar) ? jenisBayar : null,
         StatusLunas = h.status_lunas, StatusData = h.status_data,
         Details = rows.Select(d => new PenjualanDetailDto { Id = d.id, NoUrut = d.nourut, KodeBrg = d.kodebrg ?? string.Empty, Qty = d.qty, Satuan = d.satuan ?? string.Empty, IsiSatuan = d.isi_satuan, Harga = d.harga, Jumlah = d.jumlah, Hpp = d.hpp, Coli = d.coli, CatatanSj = d.catatan_sj ?? string.Empty }).ToList()
     };

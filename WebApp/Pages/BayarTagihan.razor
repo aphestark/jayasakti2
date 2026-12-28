@@ -1,0 +1,120 @@
+@page "/pembelian/bayar-tagihan"
+@attribute [Authorize]
+@using WebApp.Pages
+@inject KartuHutangService HutangApi
+@inject SupplierService SupplierApi
+@inject StoreSettings Store
+
+<PageTitle>Bayar Tagihan Pembelian · @Store.StoreName</PageTitle>
+
+<div class="pj-page">
+    <header class="page-header">
+        <div>
+            <h1 class="page-title">Bayar Tagihan Pembelian</h1>
+            <p class="page-subtitle">Pilih supplier, lalu isi nominal bayar per nota. Pembayaran bisa penuh atau dicicil.</p>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_notice))
+    {
+        <div class="settings-alert @(_noticeIsError ? "is-error" : "is-success")" role="status">@_notice</div>
+    }
+
+    <section class="card pj-card">
+        <h2 class="card-title">Pembayaran</h2>
+        <div class="pj-form-grid">
+            <label>Supplier
+                <select class="login-input" value="@_kdSupplier" @onchange="OnSupplierChangeAsync" disabled="@_saving">
+                    <option value="">— Pilih supplier —</option>
+                    @foreach (var s in _suppliers)
+                    {
+                        <option value="@s.IdSupplier">@s.IdSupplier — @s.Supplier</option>
+                    }
+                </select>
+            </label>
+            <label>Tgl. Pelunasan
+                <input type="datetime-local" class="login-input" @bind="_tglPelunasan" disabled="@_saving" />
+            </label>
+            <label>Pembayaran Dengan
+                <input class="login-input" maxlength="255" @bind="_pembayaranDengan" disabled="@_saving" placeholder="mis. tunai / bca / btpn" />
+            </label>
+            <label>Keterangan
+                <input class="login-input" maxlength="50" @bind="_keterangan" disabled="@_saving" placeholder="mis. pelunasan nota" />
+            </label>
+        </div>
+    </section>
+
+    <section class="card pj-card" style="margin-top: 16px;">
+        <h2 class="card-title">Nota Belum Lunas (@_notas.Count)</h2>
+
+        @if (string.IsNullOrEmpty(_kdSupplier))
+        {
+            <p class="mb-empty">Pilih supplier terlebih dahulu untuk melihat nota yang belum lunas.</p>
+        }
+        else if (_loading)
+        {
+            <p class="mb-empty">Memuat nota belum lunas…</p>
+        }
+        else if (_loadError != null)
+        {
+            <p class="mb-empty is-error">@_loadError</p>
+        }
+        else if (_notas.Count == 0)
+        {
+            <p class="mb-empty">Tidak ada nota belum lunas untuk supplier ini.</p>
+        }
+        else
+        {
+            <div class="pj-table-wrap">
+                <table class="pj-table">
+                    <thead>
+                        <tr>
+                            <th>No Nota</th>
+                            <th>Tanggal</th>
+                            <th>No Bukti</th>
+                            <th>Jatuh Tempo</th>
+                            <th>Total Beli</th>
+                            <th>Sudah Bayar</th>
+                            <th>Sisa Hutang</th>
+                            <th>Bayar</th>
+                            <th>Sisa Setelah Bayar</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in _notas)
+                        {
+                            <tr>
+                                <td class="pj-jumlah">@row.NoTran</td>
+                                <td>@(row.Tgl?.ToString("dd-MM-yyyy") ?? "—")</td>
+                                <td>@(string.IsNullOrEmpty(row.NoBukti) ? "—" : row.NoBukti)</td>
+                                <td>@(row.TglJatuhTempo?.ToString("dd-MM-yyyy") ?? "—")</td>
+                                <td class="pj-jumlah">@FormatRupiah(row.TotalBeli)</td>
+                                <td class="pj-jumlah">@FormatRupiah(row.SudahBayar)</td>
+                                <td class="pj-jumlah">@FormatRupiah(row.SisaHutang)</td>
+                                <td>
+                                    <input type="number" step="any" min="0" max="@row.SisaHutang"
+                                           class="login-input pj-qty-input"
+                                           value="@row.Bayar"
+                                           disabled="@_saving"
+                                           @onchange="e => SetBayar(row, e.Value?.ToString())" />
+                                </td>
+                                <td class="pj-jumlah">@FormatRupiah(row.SisaSetelahBayar)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <dl class="pj-totals">
+                <div><dt>Total Bayar</dt><dd>@FormatRupiah(TotalBayar)</dd></div>
+            </dl>
+
+            <div class="pj-actions">
+                <button type="button" class="btn btn-secondary" @onclick="ResetBayar" disabled="@_saving">Kosongkan</button>
+                <button type="button" class="btn btn-primary" @onclick="SaveAsync" disabled="@(_saving || TotalBayar <= 0)">
+                    @(_saving ? "Menyimpan..." : "Simpan Pembayaran")
+                </button>
+            </div>
+        }
+    </section>
+</div>

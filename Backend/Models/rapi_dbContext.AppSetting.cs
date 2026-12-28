@@ -61,6 +61,14 @@ public partial class rapi_dbContext
         // Pemetaan pembelian ada di file terpisah:
         // rapi_dbContext.Pembelian.cs (tb_beli, tb_detail_beli).
         OnModelCreatingPembelian(modelBuilder);
+
+        // Pemetaan master customer ada di file terpisah:
+        // rapi_dbContext.Customer.cs (customer).
+        OnModelCreatingCustomer(modelBuilder);
+
+        // Pemetaan kartu hutang ada di file terpisah:
+        // rapi_dbContext.KartuHutang.cs (tb_kartuhutang, tb_kartuhutang_detail).
+        OnModelCreatingKartuHutang(modelBuilder);
     }
 
     /// <summary>
@@ -92,4 +100,14 @@ public partial class rapi_dbContext
     /// Implementasi ada di rapi_dbContext.Pembelian.cs.
     /// </summary>
     partial void OnModelCreatingPembelian(ModelBuilder modelBuilder);
+
+    /// <summary>
+    /// Implementasi ada di rapi_dbContext.Customer.cs.
+    /// </summary>
+    partial void OnModelCreatingCustomer(ModelBuilder modelBuilder);
+
+    /// <summary>
+    /// Implementasi ada di rapi_dbContext.KartuHutang.cs.
+    /// </summary>
+    partial void OnModelCreatingKartuHutang(ModelBuilder modelBuilder);
 }

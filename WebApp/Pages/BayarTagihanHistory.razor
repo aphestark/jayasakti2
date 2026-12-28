@@ -1,0 +1,131 @@
+@page "/pembelian/bayar-tagihan/history"
+@attribute [Authorize]
+@using WebApp.Pages
+@inject KartuHutangService HutangApi
+@inject StoreSettings Store
+
+<PageTitle>History Bayar Tagihan · @Store.StoreName</PageTitle>
+
+<div class="mb-page">
+    <header class="page-header">
+        <div>
+            <h1 class="page-title">History Bayar Tagihan</h1>
+            <p class="page-subtitle">Daftar bukti pelunasan hutang pembelian ke supplier</p>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_notice))
+    {
+        <div class="settings-alert @(_noticeIsError ? "is-error" : "is-success")" role="status">
+            @_notice
+        </div>
+    }
+
+    <div class="card mb-card">
+        @if (_loading)
+        {
+            <p class="mb-empty">Memuat data pembayaran…</p>
+        }
+        else if (_error != null)
+        {
+            <p class="mb-empty is-error">@_error</p>
+        }
+        else
+        {
+            <SfGrid @ref="_grid"
+                    TValue="KartuHutangDto"
+                    DataSource="_items"
+                    AllowPaging="true"
+                    AllowSorting="true"
+                    AllowFiltering="true"
+                    AllowSelection="true"
+                    AllowSearch="true"
+                    ShowColumnChooser="true"
+                    Toolbar="@(_toolbarItems)">
+                <SfSelectionSettings Type="SelectionType.Single" Mode="SelectionMode.Row" />
+                <SfSearchSettings Key="" />
+                <SfPageSettings PageSizes="@(new[] { "10", "20", "50", "100" })" PageSize="20" />
+                <SfFilterSettings Type="FilterType.Menu" />
+                <SfGridEvents TValue="KartuHutangDto" OnToolbarClick="OnToolbarClick" />
+                <GridColumns>
+                    <GridColumn Field="@nameof(KartuHutangDto.NoBukti)" HeaderText="No Bukti" Width="170" IsPrimaryKey="true" />
+                    <GridColumn Field="@nameof(KartuHutangDto.TglPelunasan)" HeaderText="Tgl Pelunasan" Width="160" Format="dd-MM-yyyy HH:mm" />
+                    <GridColumn Field="@nameof(KartuHutangDto.KodeSupplier)" HeaderText="Supplier" Width="130" />
+                    <GridColumn Field="@nameof(KartuHutangDto.NamaSupplier)" HeaderText="Nama Supplier" Width="180" />
+                    <GridColumn Field="@nameof(KartuHutangDto.Keterangan)" HeaderText="Keterangan" Width="160" />
+                    <GridColumn Field="@nameof(KartuHutangDto.PembayaranDengan)" HeaderText="Pembayaran Dengan" Width="150" />
+                    <GridColumn Field="@nameof(KartuHutangDto.TotalNotaPelunasan)" HeaderText="Total Nota Pelunasan" Width="160" Format="N2" TextAlign="TextAlign.Right" />
+                    <GridColumn Field="@nameof(KartuHutangDto.TotalPelunasan)" HeaderText="Total Pelunasan" Width="150" Format="N2" TextAlign="TextAlign.Right" />
+                    <GridColumn Width="110" AllowSorting="false" AllowFiltering="false" AllowSearching="false" HeaderText="Aksi">
+                        <Template>
+                            @{
+                                var row = (context as KartuHutangDto);
+                                if (row != null)
+                                {
+                                    <div class="sp-actions">
+                                        <button type="button" class="mb-btn" @onclick="() => OpenDetailAsync(row)">Detail</button>
+                                    </div>
+                                }
+                            }
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+                <SfEmptyDataTemplate>
+                    <span>Belum ada pembayaran tagihan pembelian.</span>
+                </SfEmptyDataTemplate>
+            </SfGrid>
+            <p class="mb-page-info jb-count">Total @_items.Count bukti pelunasan</p>
+        }
+    </div>
+</div>
+
+@if (_detail != null)
+{
+    <div class="mb-modal-backdrop" @onclick="CloseDetail">
+        <div class="mb-modal mb-modal-xl" @onclick:stopPropagation="true">
+            <header class="mb-modal-head">
+                <h2>Detail Pembayaran — @_detail.NoBukti</h2>
+                <button type="button" class="mb-btn mb-btn-close" @onclick="CloseDetail">✕</button>
+            </header>
+
+            <dl class="pj-totals pb-detail-head">
+                <div><dt>Tanggal Pelunasan</dt><dd>@_detail.TglPelunasan.ToString("dd-MM-yyyy HH:mm")</dd></div>
+                <div><dt>Supplier</dt><dd>@(string.IsNullOrEmpty(_detail.NamaSupplier) ? _detail.KodeSupplier : $"{_detail.KodeSupplier} — {_detail.NamaSupplier}")</dd></div>
+                <div><dt>Keterangan</dt><dd>@(string.IsNullOrEmpty(_detail.Keterangan) ? "—" : _detail.Keterangan)</dd></div>
+                <div><dt>Pembayaran Dengan</dt><dd>@(string.IsNullOrEmpty(_detail.PembayaranDengan) ? "—" : _detail.PembayaranDengan)</dd></div>
+                <div><dt>Total Nota Pelunasan</dt><dd>@FormatRupiah(_detail.TotalNotaPelunasan)</dd></div>
+                <div><dt>Total Pelunasan</dt><dd>@FormatRupiah(_detail.TotalPelunasan)</dd></div>
+            </dl>
+
+            <div class="pj-table-wrap">
+                <table class="pj-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>No Nota</th>
+                            <th>Total Nota</th>
+                            <th>Sudah Bayar</th>
+                            <th>Sisa Bayar</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var d in _detail.Details)
+                        {
+                            <tr>
+                                <td>@d.Urut</td>
+                                <td class="pj-jumlah">@d.NoNota</td>
+                                <td class="pj-jumlah">@FormatRupiah(d.TotalNota)</td>
+                                <td class="pj-jumlah">@FormatRupiah(d.SudahBayar)</td>
+                                <td class="pj-jumlah">@FormatRupiah(d.SisaBayar)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <footer class="mb-modal-foot">
+                <button type="button" class="btn btn-outline" @onclick="CloseDetail">Tutup</button>
+            </footer>
+        </div>
+    </div>
+}
