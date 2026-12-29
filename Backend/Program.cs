@@ -15,6 +15,13 @@ using System.Threading.RateLimiting;
 var builder = WebApplication.CreateBuilder(args);
 const string AuthCookieName = "jayasakti.session";
 
+// Nonaktifkan HTTPS redirection di development (Aspire + certificate issues)
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.Configure<Microsoft.AspNetCore.HttpsPolicy.HttpsRedirectionOptions>(
+        options => options.HttpsPort = null);
+}
+
 // Tulis log ke console dan file harian; simpan maksimal 30 file.
 Log.Logger = new LoggerConfiguration()
     .MinimumLevel.Information()
