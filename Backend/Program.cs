@@ -315,6 +315,9 @@ app.MapPost("/api/penjualan", async (
         return Results.Created($"/api/penjualan/{Uri.EscapeDataString(result.Data.Invoice)}", result.Data);
     }
 
+    logger.LogWarning("POST /api/penjualan ditolak oleh {UserId}: status={Status}, error={Error}, invoice={Invoice}, items={ItemCount}",
+        operatorInfo.UserId, result.Status, result.Error, request.Invoice, request.Details?.Count ?? 0);
+
     return MapPenjualanSaveResult(result);
 })
 .WithName("CreatePenjualan");

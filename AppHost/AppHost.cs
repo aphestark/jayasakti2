@@ -18,7 +18,7 @@ var backend = builder.AddDotnetProject("backend", "../Backend/Backend.csproj")
 builder.AddDotnetProject("webapp", "../WebApp/WebApp.csproj")
     .WithReference(backend);
 
-builder.AddDotnetProject("androidapps", "../AndroidApps/AndroidApps.csproj")
+builder.AddDotnetProject("jayasaktidroid", "../JayaSaktiDroid/JayaSaktiDroid.csproj")
     .WithReference(backend);
 
 builder.Build().Run();

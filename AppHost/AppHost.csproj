@@ -14,5 +14,16 @@
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="appsettings.Development.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    JANGAN tambahkan ProjectReference ke JayaSaktiDroid di sini.
+    AppHost menargetkan net11.0 sedangkan JayaSaktiDroid hanya net10.0-android /
+    net10.0-windows10.0.19041.0, sehingga restore gagal dengan NU1201.
+    JayaSaktiDroid dijalankan lewat builder.AddDotnetProject(...) di AppHost.cs.
+  -->
 
 </Project>

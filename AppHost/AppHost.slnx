@@ -1,7 +1,12 @@
 <Solution>
-  <Project Path="../AndroidApps/AndroidApps.csproj" />
   <Project Path="../Backend/Backend.csproj" />
   <Project Path="../Contracts/Contracts.csproj" />
+  <!--
+    JayaSaktiDroid is intentionally not in this solution.
+    When it is in the solution, Visual Studio F5 on AppHost does nothing
+    (the Android project reports missing Android SDKs in Visual Studio).
+    JayaSaktiDroid still runs as an Aspire resource via AppHost.cs.
+  -->
   <Project Path="../WebApp/WebApp.csproj" />
   <Project Path="AppHost.csproj" />
   <Folder Name="/Tests/">

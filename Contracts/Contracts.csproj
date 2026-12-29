@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
+    <!--
+      Satu target framework saja (net10.0) agar bisa direferensikan oleh
+      JayaSaktiDroid (net10.0-android / net10.0-windows) maupun WebApp & Backend (net11.0).
+      net11.0 kompatibel dengan aset net10.0, jadi multi-target tidak diperlukan.
+    -->
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>JayaSakti.Contracts</RootNamespace>
