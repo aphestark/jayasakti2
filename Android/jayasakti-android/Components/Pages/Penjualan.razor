@@ -1,0 +1,448 @@
+@page "/penjualan"
+@layout LoginLayout
+@inject BackendApiClient Api
+@inject StoreSettings Store
+@inject NavigationManager Navigation
+
+<PageTitle>Penjualan · @Store.StoreName</PageTitle>
+
+<div class="pj-page">
+    <header class="page-header">
+        <div>
+            <h1 class="page-title">Penjualan</h1>
+            <p class="page-subtitle">Buat nota baru: pilih barang di kanan, isi item & bayar di kiri</p>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_notice))
+    {
+        <div class="notice @(_noticeIsError ? "notice-error" : "notice-success")" role="status">@_notice</div>
+    }
+
+    <div class="pj-layout">
+        @* ── Kiri: nota & item penjualan ─────────────────────────────── *@
+        <section class="card pj-card pj-nota">
+            <h2 class="card-title">Nota</h2>
+
+            <div class="pj-form-grid">
+                <label>No. Invoice
+                    <input class="login-input" value="@(_invoice)" disabled />
+                </label>
+                <label>Tgl. Jual
+                    <input type="date" class="login-input" @bind="_tglJual" />
+                </label>
+                <div class="pj-field">
+                    <span>Customer</span>
+                    <select class="login-input" @bind="_idCustomer">
+                        <option value="">Pilih customer</option>
+                        @foreach (var c in _customers)
+                        {
+                            <option value="@c.IdCustomer">@c.Nama (@c.IdCustomer)</option>
+                        }
+                    </select>
+                </div>
+                <label>Jenis Transaksi
+                    <select class="login-input" @bind="_jenisTran">
+                        <option value="1">Cash (1)</option>
+                        <option value="2">Tempo / Kredit (2)</option>
+                    </select>
+                </label>
+                <label>Jenis Bayar
+                    <select class="login-input" @bind="_jenisBayarId">
+                        <option value="">Pilih jenis bayar</option>
+                        @foreach (var jb in _jenisBayar)
+                        {
+                            <option value="@jb.Id">@jb.Nama</option>
+                        }
+                    </select>
+                </label>
+            </div>
+
+            <h3 class="mb-section-title">Item Penjualan (@_cart.Count)</h3>
+            @if (_cart.Count == 0)
+            {
+                <p class="mb-empty">Belum ada item. Klik "+ Tambah" pada kartu barang di kanan.</p>
+            }
+            else
+            {
+                <div class="pj-table-wrap">
+                    <table class="pj-table">
+                        <thead>
+                            <tr>
+                                <th>Barang</th>
+                                <th>Satuan</th>
+                                <th>Qty</th>
+                                <th>Harga</th>
+                                <th>Jumlah</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var (item, index) in _cart.Select((c, i) => (c, i)))
+                            {
+                                <tr>
+                                    <td>
+                                        <span class="pj-item-nama">@item.NamaBrg</span>
+                                        <span class="mb-code">@item.KodeBrg</span>
+                                    </td>
+                                    <td>
+                                        <select class="login-input pj-satuan-select"
+                                                @onchange="e => ChangeSatuan(item, e.Value?.ToString())">
+                                            @foreach (var d in item.Barang.Details)
+                                            {
+                                                <option value="@d.Id" selected="@(d.Id == item.Detail.Id)">
+                                                    @d.Satuan
+                                                </option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <input type="number" step="any" min="0" class="login-input pj-qty-input"
+                                               value="@item.Qty" @onchange="e => ChangeQty(item, e.Value?.ToString())" />
+                                    </td>
+                                    <td>
+                                        <input type="number" step="any" min="0" class="login-input pj-qty-input"
+                                               value="@item.Harga" @onchange="e => ChangeHarga(item, e.Value?.ToString())" />
+                                    </td>
+                                    <td class="pj-jumlah">@FormatRupiah(item.Jumlah)</td>
+                                    <td>
+                                        <button type="button" class="mb-btn mb-btn-danger" @onclick="() => RemoveItem(index)">✕</button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            <dl class="pj-totals">
+                <div><dt>Total Nota</dt><dd>@FormatRupiah(TotalNota)</dd></div>
+                <div>
+                    <dt><label for="pj-diskon">Diskon</label></dt>
+                    <dd><input id="pj-diskon" type="number" step="any" min="0" class="login-input pj-qty-input"
+                               value="@_diskon" @onchange="e => _diskon = ParseDecimal(e.Value?.ToString())" /></dd>
+                </div>
+                <div><dt>Total Grand</dt><dd>@FormatRupiah(TotalGrand)</dd></div>
+                <div>
+                    <dt><label for="pj-bayar">Bayar</label></dt>
+                    <dd><input id="pj-bayar" type="number" step="any" min="0" class="login-input pj-qty-input"
+                               value="@_bayar" @onchange="e => _bayar = ParseDecimal(e.Value?.ToString())" /></dd>
+                </div>
+                <div><dt>Kembalian</dt><dd>@FormatRupiah(Kembalian)</dd></div>
+            </dl>
+
+            <div class="pj-actions">
+                <button type="button" class="btn btn-secondary" @onclick="ResetNota">Nota Baru</button>
+                <button type="button" class="btn btn-primary" disabled="@(_saving || _cart.Count == 0)" @onclick="SaveAsync">
+                    @(_saving ? "Menyimpan..." : "Simpan Transaksi")
+                </button>
+            </div>
+        </section>
+
+        @* ── Kanan: kartu barang + pencarian ────────────────────────── *@
+        <aside class="card pj-card pj-barang">
+            <h2 class="card-title">Barang</h2>
+            <input class="login-input pj-search"
+                   placeholder="Cari nama barang…"
+                   value="@_search"
+                   @oninput="OnSearchInput"
+                   @onkeydown="OnSearchKeyDownAsync" />
+
+            @if (_loading)
+            {
+                <p class="mb-empty">Memuat data barang…</p>
+            }
+            else if (_error != null)
+            {
+                <p class="mb-empty is-error">@_error</p>
+            }
+            else if (_items.Count == 0)
+            {
+                <p class="mb-empty">Tidak ada barang yang cocok.</p>
+            }
+            else
+            {
+                <div class="pj-grid">
+                    @foreach (var item in _items)
+                    {
+                        <article class="mb-product-card pj-product-card">
+                            <div class="mb-product-photo">
+                                @if (!string.IsNullOrWhiteSpace(item.Foto))
+                                {
+                                    <img src="@GetFotoSrc(item.Foto)" alt="Foto @item.NamaBrg" loading="lazy" />
+                                }
+                                else
+                                {
+                                    <span class="mb-photo-placeholder" aria-label="Tidak ada foto">📦</span>
+                                }
+                            </div>
+                            <div class="mb-product-body">
+                                <div class="mb-product-topline">
+                                    <span class="mb-code">@item.KodeBrg</span>
+                                    <span class="mb-stock">Stok @FormatNumber(item.Stok)</span>
+                                </div>
+                                <h3 class="mb-nama">@item.NamaBrg</h3>
+                                <div class="mb-meta">@BuildMeta(item)</div>
+                                <div class="mb-product-prices">
+                                    @foreach (var d in item.Details.Take(3))
+                                    {
+                                        <div class="mb-product-price-row">
+                                            <span class="mb-satuan-chip">@d.Satuan</span>
+                                            <span class="mb-price">@FormatRupiah(d.HargaUntuk(1))</span>
+                                        </div>
+                                    }
+                                    @if (item.Details.Count == 0)
+                                    {
+                                        <span class="mb-meta">Belum ada harga satuan</span>
+                                    }
+                                </div>
+                                <div class="mb-product-actions">
+                                    <button type="button" class="btn btn-primary pj-add-btn"
+                                            disabled="@(item.Details.Count == 0)"
+                                            @onclick="() => AddBarang(item)">+ Tambah</button>
+                                </div>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </aside>
+    </div>
+</div>
+
+@code {
+    private const int SearchDebounceMs = 350;
+    private const int BarangPageSize = 24;
+    private const int BarangSearchMax = 50;
+
+    private List<JayaSakti.Contracts.BarangSearchResult> _items = [];
+    private string _search = string.Empty;
+    private string? _error;
+    private bool _loading;
+    private CancellationTokenSource? _searchDebounceCts;
+    private int _loadVersion;
+
+    private readonly List<CartItem> _cart = [];
+    private string _invoice = string.Empty;
+    private DateTime _tglJual = DateTime.Today;
+    private string _idCustomer = string.Empty;
+    private List<JayaSakti.Contracts.CustomerDto> _customers = [];
+    private sbyte _jenisTran = 1;
+    private int? _jenisBayarId;
+    private List<JayaSakti.Contracts.JenisBayarDto> _jenisBayar = [];
+    private decimal _diskon;
+    private decimal _bayar;
+    private bool _saving;
+    private string? _notice;
+    private bool _noticeIsError;
+
+    private decimal TotalNota => _cart.Sum(c => c.Jumlah);
+    private decimal TotalGrand => Math.Max(0, TotalNota - _diskon);
+    private decimal Kembalian => _bayar - TotalGrand;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadJenisBayarAsync();
+        await LoadCustomersAsync();
+        await LoadBarangAsync();
+    }
+
+    private async Task LoadJenisBayarAsync()
+    {
+        var result = await Api.BrowseJenisBayarAsync(null, 1, 200);
+        if (result != null) _jenisBayar = result;
+    }
+
+    private async Task LoadCustomersAsync()
+    {
+        var result = await Api.BrowseCustomersAsync(null, 1, 200);
+        if (result != null) _customers = result;
+    }
+
+    private async Task LoadBarangAsync()
+    {
+        var version = ++_loadVersion;
+        _loading = true;
+        _error = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_search))
+            {
+                var result = await Api.SearchBarangAsync(string.Empty, BarangPageSize);
+                if (_items == null) _items = [];
+            }
+            else
+            {
+                var result = await Api.SearchBarangAsync(_search.Trim(), BarangSearchMax);
+                if (result != null) _items = result;
+            }
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _loading = false; }
+    }
+
+    private void OnSearchInput(ChangeEventArgs e)
+    {
+        _search = e.Value?.ToString() ?? string.Empty;
+        CancelSearchDebounce();
+        var cts = new CancellationTokenSource();
+        _searchDebounceCts = cts;
+        _ = DebouncedSearchAsync(cts);
+    }
+
+    private async Task DebouncedSearchAsync(CancellationTokenSource cts)
+    {
+        try { await Task.Delay(SearchDebounceMs, cts.Token); }
+        catch (TaskCanceledException) { return; }
+        await LoadBarangAsync();
+    }
+
+    private void CancelSearchDebounce()
+    {
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts?.Dispose();
+        _searchDebounceCts = null;
+    }
+
+    private async Task OnSearchKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            CancelSearchDebounce();
+            await LoadBarangAsync();
+        }
+    }
+
+    private void AddBarang(JayaSakti.Contracts.BarangSearchResult barang)
+    {
+        var detail = barang.Details.FirstOrDefault(d => d.SatuanDasar == 1) ?? barang.Details.FirstOrDefault();
+        if (detail == null) return;
+
+        var existing = _cart.FirstOrDefault(c =>
+            c.KodeBrg == barang.KodeBrg && c.Detail.Id == detail.Id);
+
+        if (existing != null)
+        {
+            existing.Qty += 1;
+            return;
+        }
+
+        _cart.Add(new CartItem
+        {
+            Barang = barang,
+            Detail = detail,
+            KodeBrg = barang.KodeBrg,
+            NamaBrg = barang.NamaBrg,
+            Qty = 1,
+            Harga = detail.HargaUntuk(1) ?? 0m,
+            Hpp = detail.Hpp ?? 0m
+        });
+    }
+
+    private void ChangeSatuan(CartItem item, string? value)
+    {
+        if (value == null) return;
+        var detail = item.Barang.Details.FirstOrDefault(d => d.Id.ToString() == value);
+        if (detail == null) return;
+        item.Detail = detail;
+        item.Harga = detail.HargaUntuk(item.Qty) ?? item.Harga;
+    }
+
+    private void ChangeQty(CartItem item, string? value)
+    {
+        if (decimal.TryParse(value, out var qty)) item.Qty = (double)qty;
+    }
+
+    private void ChangeHarga(CartItem item, string? value)
+    {
+        if (decimal.TryParse(value, out var harga)) item.Harga = harga;
+    }
+
+    private void RemoveItem(int index)
+    {
+        _cart.RemoveAt(index);
+    }
+
+    private void ResetNota()
+    {
+        _cart.Clear();
+        _invoice = string.Empty;
+        _tglJual = DateTime.Today;
+        _idCustomer = string.Empty;
+        _jenisTran = 1;
+        _jenisBayarId = null;
+        _diskon = 0;
+        _bayar = 0;
+        _notice = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_cart.Count == 0) return;
+        _saving = true;
+        try
+        {
+            var request = new JayaSakti.Contracts.CreatePenjualanRequest
+            {
+                Invoice = _invoice,
+                TglJual = _tglJual,
+                IdCustomer = _idCustomer,
+                KodeSales = string.Empty,
+                JenisTran = _jenisTran,
+                JenisBayar = _jenisBayarId,
+                TotalNota = TotalNota,
+                DiskonNota = _diskon,
+                TotalGrand = TotalGrand,
+                Bayar = _bayar,
+                Details = _cart.Select(c => new JayaSakti.Contracts.CreatePenjualanDetailRequest
+                {
+                    KodeBrg = c.KodeBrg,
+                    Qty = c.Qty,
+                    Satuan = c.Detail.Satuan,
+                    IsiSatuan = c.Detail.IsiSatuan,
+                    Harga = c.Harga,
+                    Jumlah = c.Jumlah,
+                    Hpp = c.Hpp
+                }).ToList()
+            };
+
+            var ok = await Api.CreatePenjualanAsync(request);
+            if (ok)
+            {
+                _notice = "Transaksi berhasil disimpan.";
+                _noticeIsError = false;
+                ResetNota();
+            }
+            else
+            {
+                _notice = "Gagal menyimpan transaksi.";
+                _noticeIsError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            _notice = ex.Message;
+            _noticeIsError = true;
+        }
+        finally { _saving = false; }
+    }
+
+    private string FormatRupiah(decimal? value) => value?.ToString("N0", new System.Globalization.CultureInfo("id-ID")) ?? "0";
+    private string FormatNumber(double? value) => value?.ToString("N0", new System.Globalization.CultureInfo("id-ID")) ?? "0";
+    private string GetFotoSrc(string? foto) => string.IsNullOrWhiteSpace(foto) ? string.Empty : foto;
+    private string BuildMeta(JayaSakti.Contracts.BarangSearchResult item) =>
+        $"{item.Kelompok} · {item.Merk} · {item.Ukuran}";
+    private decimal ParseDecimal(string? s) => decimal.TryParse(s, System.Globalization.NumberStyles.Any, new System.Globalization.CultureInfo("id-ID"), out var v) ? v : 0;
+
+    private sealed class CartItem
+    {
+        public JayaSakti.Contracts.BarangSearchResult Barang { get; set; } = new();
+        public JayaSakti.Contracts.BarangDetailDto Detail { get; set; } = new();
+        public string KodeBrg { get; set; } = string.Empty;
+        public string NamaBrg { get; set; } = string.Empty;
+        public double Qty { get; set; }
+        public decimal Harga { get; set; }
+        public decimal Hpp { get; set; }
+        public decimal Jumlah => (decimal)Qty * Harga;
+    }
+}

@@ -8,16 +8,24 @@ var builder = DistributedApplication.CreateBuilder(args);
 // HTTPS dinonaktifkan di development untuk menghindari certificate loading issues di Aspire.
 var appKey = builder.Configuration["AppSecurity:AppKey"]
     ?? throw new InvalidOperationException("AppSecurity:AppKey must be configured for AppHost.");
+
 var backend = builder.AddDotnetProject("backend", "../Backend/Backend.csproj")
     .WithEnvironment("AppSecurity__AppKey", appKey)
-    .WithEnvironment("ASPNETCORE_URLS", "http://localhost:5134")
-    .WithHttpEndpoint(port: 5134, name: "http");
+    .WithHttpEndpoint(name: "http");
 
 
 // ── WebApp: Blazor WebAssembly Standalone ─────────────────────────────────
 // Sama seperti MobileApps: WithReference menyuntikkan endpoint backend
 // sebagai environment variable Services__backend__http__0.
 builder.AddDotnetProject("webapp", "../WebApp/WebApp.csproj")
+    .WithReference(backend);
+
+// ── MAUI: Windows application ───────────────────────────────────────────────
+// Registered as an Aspire resource without a ProjectReference because the
+// MAUI project targets platform-specific frameworks. Windows runs locally and
+// can reach the backend through localhost, so no Android emulator tunnel is needed.
+builder.AddMauiProject("jayasakti-android", "../Android/jayasakti-android/jayasakti-android.csproj")
+    .AddWindowsDevice()
     .WithReference(backend);
 
 

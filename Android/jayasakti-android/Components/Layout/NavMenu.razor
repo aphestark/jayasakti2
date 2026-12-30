@@ -1,0 +1,29 @@
+﻿<script type="module" src="Components/Layout/NavMenu.razor.js"></script>
+
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="">jayasakti-android</a>
+    </div>
+</div>
+
+<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
+
+<div id="nav-scrollable" class="nav-scrollable">
+    <nav class="nav flex-column">
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="dashboard" Match="NavLinkMatch.All">
+                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Dashboard
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="penjualan">
+                <span class="bi bi-cart-fill-nav-menu" aria-hidden="true"></span> Penjualan
+            </NavLink>
+        </div>
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="stok-opname">
+                <span class="bi bi-box-seam-fill-nav-menu" aria-hidden="true"></span> Stok Opname
+            </NavLink>
+        </div>
+    </nav>
+</div>

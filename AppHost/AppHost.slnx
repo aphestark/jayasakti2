@@ -2,10 +2,10 @@
   <Project Path="../Backend/Backend.csproj" />
   <Project Path="../Contracts/Contracts.csproj" />
   <!--
-    JayaSaktiDroid is intentionally not in this solution.
-    When it is in the solution, Visual Studio F5 on AppHost does nothing
-    (the Android project reports missing Android SDKs in Visual Studio).
-    JayaSaktiDroid still runs as an Aspire resource via AppHost.cs.
+    The MAUI Android project is intentionally not in this solution.
+    When it is in the solution, Visual Studio F5 on AppHost can fail when
+    the Android SDK is unavailable. It is registered as an Aspire resource
+    via AppHost.cs instead.
   -->
   <Project Path="../WebApp/WebApp.csproj" />
   <Project Path="AppHost.csproj" />

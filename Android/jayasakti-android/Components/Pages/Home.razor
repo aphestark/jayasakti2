@@ -1,0 +1,20 @@
+﻿@page "/dashboard"
+@layout LoginLayout
+@inject StoreSettings Store
+
+<PageTitle>Dashboard · @Store.StoreName</PageTitle>
+
+<h1>Dashboard</h1>
+
+<div class="dashboard-grid">
+    <a href="penjualan" class="dashboard-card">
+        <div class="card-icon">🛒</div>
+        <h3>Penjualan</h3>
+        <p>Kelola transaksi penjualan dan cetak nota</p>
+    </a>
+    <a href="stok-opname" class="dashboard-card">
+        <div class="card-icon">📦</div>
+        <h3>Stok Opname</h3>
+        <p>Lakukan pencocokan stok fisik dengan sistem</p>
+    </a>
+</div>
